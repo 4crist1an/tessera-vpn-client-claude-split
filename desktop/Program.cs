@@ -88,7 +88,7 @@ sealed class App : Application
     public override void OnFrameworkInitializationCompleted() {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime lifetime) {
             lifetime.ShutdownMode = ShutdownMode.OnExplicitShutdown;
-            using var iconStream = AssetLoader.Open(new Uri("avares://Tessera/Assets/logo-512.png"));
+            using var iconStream = AssetLoader.Open(new Uri("avares://Tessera/Assets/app.ico"));
             var icon = new WindowIcon(iconStream);
             var window = new MainWindow { Icon = icon };
             void Open() { window.Show(); window.WindowState = WindowState.Normal; window.Activate(); }
