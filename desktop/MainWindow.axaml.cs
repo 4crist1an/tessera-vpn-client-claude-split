@@ -101,8 +101,10 @@ public partial class MainWindow : Window
         ConnectionTitle.Text = "Состояние неизвестно";
         var server = new Uri(saved.Server);
         Endpoint.Text = saved.Engine == "xray" ? "XRAY" : $"{server.Scheme.ToUpperInvariant()}   ·   {server.Host}:{server.Port}";
-        var selectedName=catalog.Nodes.FirstOrDefault(node=>node.Address==saved.Server)?.Name;
-        if(saved.Engine != "xray" && !string.IsNullOrWhiteSpace(selectedName)) Endpoint.Text = $"{selectedName}  ·  {Endpoint.Text}";
+        var selectedName = catalog.Nodes.FirstOrDefault(node => saved.Engine == "xray"
+            ? node.XrayConfigPath == saved.EngineConfig
+            : node.XrayConfigPath is null && node.Address == saved.Server)?.Name;
+        if(!string.IsNullOrWhiteSpace(selectedName)) Endpoint.Text = $"{selectedName}  ·  {Endpoint.Text}";
         LocalProxy.Text="";
         ConfigureTelegram.IsEnabled=CopyAppProxy.IsEnabled=false;
         Toggle.Content = saved.Enabled ? "Выключить VPN" : "Включить VPN";

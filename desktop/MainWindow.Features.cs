@@ -48,7 +48,9 @@ public partial class MainWindow
         var selected=NodeList.SelectedItem as ConnectionRow;
         ConnectionRow Row(Node node) {
             var row=new ConnectionRow(node.Name,node);
-            if(latencies.TryGetValue(node.Address,out var ping)) row.Latency=ping;
+            if (node.XrayConfigPath is not null) row.Latency = "При подключении";
+            else if (new Uri(node.Address).IsLoopback) row.Latency = "Локальный";
+            else if(latencies.TryGetValue(node.Address,out var ping)) row.Latency=ping;
             return row;
         }
         var groups=new List<ConnectionRow>();
@@ -214,14 +216,17 @@ public partial class MainWindow
     });
 
     private async void PingNode(object? sender,RoutedEventArgs e) => await WithNodes(async ()=>{
-        var rows=ServerRows.Where(row => row.Node?.XrayConfigPath is null).ToArray();
-        if(rows.Length==0) { NodesStatus.Text="Добавь сервер, чтобы проверить задержку."; return; }
+        var rows=ServerRows.Where(row => row.Node is { XrayConfigPath: null } node && !new Uri(node.Address).IsLoopback).ToArray();
+        if(rows.Length==0) { NodesStatus.Text="Xray проверяет доступность через прокси после выбора узла."; return; }
         PingAllButton.IsEnabled=false;
         try {
             foreach(var row in rows) row.Latency="Проверяю…";
             await Parallel.ForEachAsync(rows,new ParallelOptions{MaxDegreeOfParallelism=12},async (row,_)=>{
                 string result;
-                try { result=$"{await Catalog.Ping(row.Node!)} мс"; }
+                try {
+                    var elapsed = await Catalog.Ping(row.Node!);
+                    result = elapsed == 0 ? "TCP <1 мс" : $"TCP {elapsed} мс";
+                }
                 catch(OperationCanceledException) { result="Тайм-аут"; }
                 catch(System.Net.Sockets.SocketException) { result="Недоступен"; }
                 await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(()=>{
@@ -229,7 +234,7 @@ public partial class MainWindow
                     latencies[row.Node!.Address]=result;
                 });
             });
-            NodesStatus.Text=$"Проверено серверов · {rows.Length}.";
+            NodesStatus.Text=$"Проверено TCP-портов · {rows.Length}. Доступность узла подтверждается запросом через прокси.";
         } finally { PingAllButton.IsEnabled=true; }
     });
 
