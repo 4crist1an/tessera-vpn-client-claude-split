@@ -16,6 +16,7 @@ public sealed record AppEntry(string Path)
 public partial class MainWindow : Window
 {
     private Profile saved = Profile.Initial;
+    private string connectionDiagnostic = "";
     private readonly UserXray userXray = new();
     private string? profileLoadError;
     private bool xrayConfigNeedsImport;
@@ -99,49 +100,68 @@ public partial class MainWindow : Window
         InstallButton.IsVisible = upgrade || (Installer.Packaged && !Installer.Registered);
         Toggle.IsVisible = !InstallButton.IsVisible;
         Toggle.IsEnabled = profileLoadError is null;
-        HealthDot.Fill = Avalonia.Media.Brush.Parse("#FF5C5C");
-        ConnectionTitle.Text = "Состояние неизвестно";
         var server = new Uri(saved.Server);
-        Endpoint.Text = saved.Engine == "xray" ? "XRAY" : $"{server.Scheme.ToUpperInvariant()}   ·   {server.Host}:{server.Port}";
-        var selectedName = catalog.Nodes.FirstOrDefault(node => saved.Engine == "xray"
-            ? node.XrayConfigPath == saved.EngineConfig
-            : node.XrayConfigPath is null && node.Address == saved.Server)?.Name;
-        if(!string.IsNullOrWhiteSpace(selectedName)) Endpoint.Text = $"{selectedName}  ·  {Endpoint.Text}";
-        LocalProxy.Text="";
+        var selectedName = catalog.Nodes.FirstOrDefault(IsCurrentNode)?.Name;
+        Endpoint.Text = selectedName ?? (saved.Engine == "xray"
+            ? "Внешний профиль Xray"
+            : $"{server.Host}:{server.Port}");
         ConfigureTelegram.IsEnabled=CopyAppProxy.IsEnabled=false;
         Toggle.Content = saved.Enabled ? "Выключить VPN" : "Включить VPN";
         if (OperatingSystem.IsWindows() && !saved.Enabled && pacRevision != saved.Revision) {
             try { PacServer.Apply(saved,false); pacRevision=saved.Revision; } catch (UnauthorizedAccessException) { }
         }
         if (InstallButton.IsVisible) {
-            ConnectionTitle.Text = upgrade ? "Обновление сетевой службы" : "Первый запуск";
-            State.Text = upgrade ? "Обнови сетевую службу, чтобы применить исправления. Windows запросит подтверждение." : "Установите сетевую службу, чтобы включить маршрутизацию.";
+            ShowConnection(upgrade ? "Доступно обновление службы" : "Требуется установка службы",
+                ConnectionGlyph.Phase.Off, "Windows запросит подтверждение.");
             return;
         }
         try {
             var status = JsonSerializer.Deserialize<EngineStatus>(File.ReadAllText(Engine.StatusFile));
-            if (status == null || DateTimeOffset.UtcNow - status.Time > TimeSpan.FromSeconds(12))
-                State.Text = "Нет связи со службой · защита не подтверждена";
-            else if (status.Revision is null) State.Text = StatusDetail(status);
+            if (status == null || DateTimeOffset.UtcNow - status.Time > TimeSpan.FromSeconds(12)) {
+                ShowConnection("Служба недоступна", ConnectionGlyph.Phase.Error, "Нет связи со службой · защита не подтверждена");
+            } else if (status.Revision is null) {
+                bool failed = status.UpstreamHealthy == false;
+                ShowConnection(failed ? "Ошибка подключения" : "Подключение…",
+                    failed ? ConnectionGlyph.Phase.Error : ConnectionGlyph.Phase.Waiting, StatusDetail(status));
+            }
             else if (status.Revision != saved.Revision) {
-                ConnectionTitle.Text = "Применение правил";
-                State.Text = "Служба загружает сохранённый профиль";
+                ShowConnection("Применяем правила…", ConnectionGlyph.Phase.Waiting, "Служба загружает сохранённый профиль.");
             } else {
-                HealthDot.Fill = Avalonia.Media.Brush.Parse(!saved.Enabled ? "#FFC857" : status.UpstreamHealthy == true ? "#46E39B" : "#FF5C5C");
                 var pacKey=$"{saved.Revision}/{status.PacPort}/{status.ProxyPort}";
                 if (OperatingSystem.IsWindows() && saved.Enabled && pacRevision!=pacKey) {
                     PacServer.Apply(saved,true,status.PacPort,status.ProxyPort); pacRevision=pacKey;
                 }
-                ConnectionTitle.Text = !saved.Enabled ? "VPN выключен" : status.UpstreamHealthy == true ? "VPN подключён"
-                    : status.UpstreamHealthy == false ? "Ошибка подключения к серверу" : "Работа сервера не подтверждена";
-                if(saved.Enabled) { localProxyPort=status.ProxyPort; LocalProxy.Text=$"SOCKS5 / HTTP · 127.0.0.1:{localProxyPort}"; ConfigureTelegram.IsEnabled=CopyAppProxy.IsEnabled=true; }
-                State.Text = saved.Enabled ? StatusDetail(status) : status.Message;
+                if (saved.Enabled) {
+                    localProxyPort = status.ProxyPort;
+                    ConfigureTelegram.IsEnabled = CopyAppProxy.IsEnabled = true;
+                }
+                string detail = StatusDetail(status);
                 if (saved.Engine == "xray" && userXray.Error is { } localError)
-                    State.Text += "\nXray · " + localError;
+                    detail += "\nXray · " + localError;
+                var (title, phase) = (!saved.Enabled, status.UpstreamHealthy) switch {
+                    (true, _) => ("VPN выключен", ConnectionGlyph.Phase.Off),
+                    (_, true) => ("VPN подключён", ConnectionGlyph.Phase.Ready),
+                    (_, false) => ("Ошибка подключения", ConnectionGlyph.Phase.Error),
+                    _ => ("Проверяем подключение…", ConnectionGlyph.Phase.Waiting)
+                };
+                ShowConnection(title, phase, detail);
             }
-        } catch (IOException) { State.Text = "Служба недоступна · защита не подтверждена"; }
-          catch (Exception) { State.Text = "Не удалось прочитать состояние службы"; }
+        } catch (Exception ex) {
+            ShowConnection("Служба недоступна", ConnectionGlyph.Phase.Error, ex.Message);
+        }
     }
+
+    private void ShowConnection(string title, ConnectionGlyph.Phase phase, string detail)
+    {
+        ConnectionTitle.Text = title;
+        StatusGlyph.Update(phase);
+        connectionDiagnostic = detail;
+        ToolTip.SetTip(StatusCard, detail);
+    }
+
+    private bool IsCurrentNode(Node node) => saved.Engine == "xray"
+        ? node.XrayConfigPath is not null && string.Equals(node.XrayConfigPath, saved.EngineConfig, StringComparison.OrdinalIgnoreCase)
+        : node.XrayConfigPath is null && node.Address == saved.Server;
 
     private static string StatusDetail(EngineStatus status) => status.Engine is null ? status.Message
         : $"{status.Message}\nдвижок: {status.Engine} · сервер: {status.Server ?? "—"} · проверка: {status.Probe} · ошибка: {status.Error ?? "—"}";
@@ -364,6 +384,7 @@ public partial class MainWindow : Window
             var updated = candidate.Validate();
             SecretStore.Save(updated);
             saved = updated;
+            ConnectionSelection(null, null);
             if (normalizeEditor) LoadDomains();
             UpdateDraft();
             UpdatePreview();

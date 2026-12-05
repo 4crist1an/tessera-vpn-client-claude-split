@@ -117,6 +117,7 @@ public partial class MainWindow
         }
 
         Set("TesseraAccent", accent);
+        StatusGlyph.SetAccent(nav, Mix(nav, Colors.White, .46));
         Set("TesseraPrimary", accent, inputs);
         Set("TesseraPrimaryHover", hover, inputs);
         Set("TesseraNavAccent", nav);

@@ -32,6 +32,7 @@ public partial class MainWindow
         };
         ReduceMotion.IsChecked=File.Exists(MotionFile);
         Tiles.SetAnimation(ReduceMotion.IsChecked!=true);
+        StatusGlyph.SetAnimation(ReduceMotion.IsChecked != true);
         MediaMode.IsChecked=saved.MediaThroughVpn;
         CliProxy.IsChecked=saved.CliProxy;
         MediaMode.IsCheckedChanged+=(_,_)=>UpdateDraft();
@@ -76,8 +77,11 @@ public partial class MainWindow
 
     private void ConnectionSelection(object? sender, SelectionChangedEventArgs? e) {
         var row=NodeList.SelectedItem as ConnectionRow;
-        ChooseNode.IsVisible=row?.IsNode==true;
-        ChooseNode.Content=row?.Node?.XrayConfigPath is null ? "Выбрать сервер" : "Выбрать Xray";
+        var selectedNode = row?.Node;
+        ChooseNode.IsVisible = selectedNode is not null;
+        ChooseNode.IsEnabled = selectedNode is not null && !IsCurrentNode(selectedNode);
+        ChooseNodeLabel.Text = selectedNode is null ? "Выбрать" : $"Выбрать «{selectedNode.Name}»";
+        ToolTip.SetTip(ChooseNode, ChooseNodeLabel.Text);
         RemoveNode.IsVisible=row?.Node is { } node && catalog.Subscriptions.All(s=>s.Name!=node.Group);
         RefreshSub.IsVisible=RemoveSub.IsVisible=row?.Subscription!=null;
     }
@@ -149,7 +153,7 @@ public partial class MainWindow
         ReloadNodes();
     });
     private async void UseNode(object? sender,RoutedEventArgs e) => await WithNodes(() => {
-        if (NodeList.SelectedItem is not ConnectionRow { Node: { } node } || profileLoadError is not null)
+        if (NodeList.SelectedItem is not ConnectionRow { Node: { } node } || profileLoadError is not null || IsCurrentNode(node))
             return Task.CompletedTask;
         var candidate = node.XrayConfigPath is null
             ? saved with { Engine = "sing-box", Server = node.Address }
@@ -266,6 +270,7 @@ public partial class MainWindow
         if(ReduceMotion.IsChecked==true) Profile.Write(MotionFile,"1",true);
         else File.Delete(MotionFile);
         Tiles.SetAnimation(ReduceMotion.IsChecked!=true);
+        StatusGlyph.SetAnimation(ReduceMotion.IsChecked != true);
     }
     private static readonly string[] Steps = [
         "На этом компьютере служба запускает локальный прокси и управляет защитой. Windows запросит права при установке.",
@@ -316,7 +321,7 @@ public partial class MainWindow
             (File.Exists(Path.Combine(ZapretRelease.Root,"release.txt"))?File.ReadAllText(Path.Combine(ZapretRelease.Root,"release.txt")):"—"));
         Add("profile.json",JsonSerializer.Serialize(new {saved.Enabled,saved.ProtectClaude,saved.ProtectChat,
             saved.MediaThroughVpn,saved.CliProxy,saved.Engine,Domains=saved.Domains.Length,Apps=saved.Apps.Length},Profile.Json));
-        Add("status.txt",State.Text+"\n"+GuardResult.Text+"\n"+ZapStatus.Text);
+        Add("status.txt",connectionDiagnostic+"\n"+GuardResult.Text+"\n"+ZapStatus.Text);
         Feedback.Text="Диагностика сохранена.";
     }
     private Task<bool> ConfirmRemoval(string title, string message, string action)

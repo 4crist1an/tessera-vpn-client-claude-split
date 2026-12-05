@@ -148,15 +148,15 @@
       <Image Source="/Assets/logo-512.png" Width="34" Height="34"/>
       <TextBlock Text="Tessera" FontSize="25" FontWeight="SemiBold" VerticalAlignment="Center"/>
     </StackPanel>
-    <Border Grid.Row="1" Padding="16,10" CornerRadius="9" BoxShadow="0 6 16 0 #60000000" BorderBrush="#472331" BorderThickness="1">
+    <Border Name="StatusCard" Grid.Row="1" Padding="16,10" CornerRadius="9" BoxShadow="0 6 16 0 #60000000" BorderBrush="#472331" BorderThickness="1">
       <Border.Background><LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
         <GradientStop Color="#180D16" Offset="0"/><GradientStop Color="#110C15" Offset="1"/>
       </LinearGradientBrush></Border.Background>
-      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="15"><Ellipse Name="HealthDot" Width="10" Height="10" Fill="#FF5C5C" VerticalAlignment="Center"/>
-        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="5">
-          <TextBlock Name="ConnectionTitle" FontSize="21" FontWeight="SemiBold"/>
-          <TextBlock Name="State" Classes="detail"/>
-          <TextBlock FontFamily="Consolas" Name="Endpoint" Classes="detail"/><TextBlock FontFamily="Consolas" Name="LocalProxy" Classes="detail"/>
+      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+        <ui:ConnectionGlyph Name="StatusGlyph" Width="42" Height="42" VerticalAlignment="Center" IsHitTestVisible="False"/>
+        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
+          <TextBlock Name="ConnectionTitle" FontSize="20" FontWeight="SemiBold"/>
+          <TextBlock Name="Endpoint" Classes="detail" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
         </StackPanel>
         <Button Name="InstallButton" Classes="primary" Grid.Column="2" Content="Установить службу" IsVisible="False" VerticalAlignment="Center" Click="InstallClick"/>
         <Button Name="Toggle" Grid.Column="2" Classes="primary" VerticalAlignment="Center" Click="ToggleClick"/>
@@ -201,7 +201,9 @@
  </TreeDataTemplate></TreeView.ItemTemplate>
 </TreeView>
 <WrapPanel Grid.Row="3">
- <Button Name="ChooseNode" Content="Выбрать сервер" Click="UseNode" Margin="0,0,8,4"/>
+ <Button Name="ChooseNode" Click="UseNode" Margin="0,0,8,4" MaxWidth="340">
+  <TextBlock Name="ChooseNodeLabel" Text="Выбрать" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+ </Button>
  <Button Name="RemoveNode" Content="Удалить сервер" Click="DeleteConnection" Margin="0,0,8,4"/>
  <Button Name="RefreshSub" Content="Обновить подписку" Click="RefreshSubscriptions" Margin="0,0,8,4"/>
  <Button Name="RemoveSub" Classes="danger" Content="Удалить подписку" Click="DeleteSubscription" Margin="0,0,8,4"/>
@@ -262,7 +264,7 @@
  <TextBlock Name="InputPercent" Grid.Column="1" Classes="detail"/>
  <Slider Name="InputOpacity" Grid.Row="1" Grid.ColumnSpan="2" Minimum="70" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" AutomationProperties.Name="Плотность полей и кнопок"/>
 </Grid>
-<CheckBox Name="ReduceMotion" Content="Отключить анимацию фона" Click="MotionChanged"/>
+<CheckBox Name="ReduceMotion" Content="Уменьшить анимацию" Click="MotionChanged"/>
 <Button Content="Восстановить оформление" Click="ResetAppearance"/>
 </StackPanel></Border>
 <Border Name="SettingsDataPage" IsVisible="False"><StackPanel Margin="0,12,0,0" Spacing="9">
