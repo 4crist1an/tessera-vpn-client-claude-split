@@ -118,6 +118,7 @@ public partial class MainWindow
 
         Set("TesseraAccent", accent);
         StatusGlyph.SetAccent(nav, Mix(nav, Colors.White, .46));
+        HeaderBackdrop.SetPalette(accent, glow);
         Set("TesseraPrimary", accent, inputs);
         Set("TesseraPrimaryHover", hover, inputs);
         Set("TesseraNavAccent", nav);
@@ -132,6 +133,10 @@ public partial class MainWindow
         Set("TesseraActionBorder", Mix(dark,nav,.38));
         Set("TesseraInput", Color.FromRgb(29,22,34), inputs);
         Set("TesseraInputBorder", Mix(dark,nav,.32));
+        var selection = Mix(dark, nav, .64);
+        Set("TesseraSelection", selection);
+        Set("TesseraSelectionText", Luminance(selection) > .179 ? Colors.Black : Colors.White);
+        Set("TesseraDialogBackground", Mix(Color.FromRgb(22, 16, 26), accent, .045));
         ApplyControlColors(accent, hover, nav, dark, inputs);
         PanelPercent.Text = $"{PanelOpacity.Value:0}%";
         InputPercent.Text = $"{InputOpacity.Value:0}%";
@@ -168,10 +173,33 @@ public partial class MainWindow
         Apply(Ink(pressed), "CheckBoxCheckGlyphForegroundCheckedPressed");
         Apply(Mix(dark, nav, .38), "SliderTrackFill", "CheckBoxCheckBackgroundStrokeUnchecked");
         Apply(nav, "TextControlBorderBrushFocused", "ComboBoxBorderBrushPointerOver", "ComboBoxBorderBrushPressed");
+        Apply(Mix(dark,nav,.32), "TextControlBorderBrush", "TextControlBorderBrushPointerOver");
 
         Apply(Color.FromArgb(opacity,29,22,34), "TextControlBackground", "ComboBoxBackground");
         Apply(Color.FromArgb(opacity,35,27,42), "TextControlBackgroundPointerOver", "ComboBoxBackgroundPointerOver");
         Apply(Color.FromArgb(opacity,40,31,47), "TextControlBackgroundFocused", "ComboBoxBackgroundPressed");
+    }
+
+    private Window CreateThemedDialog(string title)
+    {
+        var dialog = new Window {
+            Title = title, WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = (IBrush)Resources["TesseraDialogBackground"]!,
+            Foreground = Foreground
+        };
+        foreach (var resource in Resources)
+            dialog.Resources[resource.Key] = resource.Value;
+        return dialog;
+    }
+
+    private Button DialogButton(string text, bool primary = false)
+    {
+        var button = new Button {
+            Content = text, Theme = (Avalonia.Styling.ControlTheme)Resources["TesseraButton"]!,
+            MinWidth = 100
+        };
+        if (primary) button.Classes.Add("primary");
+        return button;
     }
     private Color? appliedGlow;
 

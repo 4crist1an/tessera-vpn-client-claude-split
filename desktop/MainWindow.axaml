@@ -3,8 +3,47 @@
         MinWidth="790" MinHeight="570" Background="#07070A" WindowStartupLocation="CenterScreen">
   <Window.Resources>
  <ControlTheme x:Key="TesseraButton" TargetType="Button">
+  <Setter Property="HorizontalAlignment" Value="Left"/>
+  <Setter Property="VerticalAlignment" Value="Center"/>
   <Setter Property="HorizontalContentAlignment" Value="Center"/>
+  <Setter Property="VerticalContentAlignment" Value="Center"/>
   <Setter Property="FocusAdorner" Value="{x:Null}"/>
+  <Setter Property="Foreground" Value="#F6EFF6"/>
+  <Setter Property="Background" Value="{DynamicResource TesseraAction}"/>
+  <Setter Property="BorderBrush" Value="{DynamicResource TesseraActionBorder}"/>
+  <Setter Property="BorderThickness" Value="1"/>
+  <Setter Property="CornerRadius" Value="10"/>
+  <Setter Property="Padding" Value="14,9"/>
+  <Setter Property="FontWeight" Value="SemiBold"/>
+  <Setter Property="Template">
+   <ControlTemplate>
+    <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+            BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}">
+     <Border.Transitions><Transitions><BrushTransition Property="Background" Duration="0:0:0.14"/></Transitions></Border.Transitions>
+     <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+         Foreground="{TemplateBinding Foreground}" Padding="{TemplateBinding Padding}"
+         HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+         VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"/>
+    </Border>
+   </ControlTemplate>
+  </Setter>
+  <Style Selector="^:pointerover"><Setter Property="Background" Value="{DynamicResource TesseraActionHover}"/></Style>
+  <Style Selector="^:pressed"><Setter Property="Background" Value="{DynamicResource TesseraActionPressed}"/></Style>
+  <Style Selector="^:focus-visible"><Setter Property="BorderBrush" Value="{DynamicResource TesseraAccent}"/></Style>
+  <Style Selector="^.primary">
+   <Setter Property="Background" Value="{DynamicResource TesseraPrimary}"/>
+   <Setter Property="Foreground" Value="{DynamicResource TesseraActionText}"/>
+   <Setter Property="BorderBrush" Value="{DynamicResource TesseraAccent}"/>
+  </Style>
+  <Style Selector="^.primary:pointerover">
+   <Setter Property="Background" Value="{DynamicResource TesseraPrimaryHover}"/>
+   <Setter Property="Foreground" Value="{DynamicResource TesseraHoverText}"/>
+  </Style>
+  <Style Selector="^:disabled">
+   <Setter Property="Background" Value="#302A35"/>
+   <Setter Property="Foreground" Value="#AAA0AE"/>
+   <Setter Property="BorderBrush" Value="Transparent"/>
+  </Style>
  </ControlTheme>
  <ui:DisclosureRotation x:Key="DisclosureRotation"/>
  <SolidColorBrush x:Key="TesseraAccent">#F06B9B</SolidColorBrush>
@@ -73,36 +112,19 @@
  <SolidColorBrush x:Key="TesseraHoverText">#160B16</SolidColorBrush>
  <SolidColorBrush x:Key="TesseraPrimary">#F06B9B</SolidColorBrush>
  <SolidColorBrush x:Key="TesseraPrimaryHover">#FC8FB4</SolidColorBrush>
+ <SolidColorBrush x:Key="TesseraSelection">#A0496F</SolidColorBrush>
+ <SolidColorBrush x:Key="TesseraSelectionText">#FFFFFF</SolidColorBrush>
+ <SolidColorBrush x:Key="TesseraDialogBackground">#17111C</SolidColorBrush>
 </Window.Resources>
 <Window.Styles>
     <Style Selector="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style>
     <Style Selector="TextBlock.detail"><Setter Property="Foreground" Value="#C0B9C9"/><Setter Property="FontSize" Value="14"/></Style>
-    <Style Selector="Button">
-      <Setter Property="Theme" Value="{StaticResource TesseraButton}"/>
-      <Setter Property="Foreground" Value="#F6EFF6"/><Setter Property="Background" Value="{DynamicResource TesseraAction}"/>
-      <Setter Property="BorderBrush" Value="{DynamicResource TesseraActionBorder}"/><Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="CornerRadius" Value="10"/><Setter Property="Padding" Value="14,9"/>
-      <Setter Property="FontWeight" Value="SemiBold"/>
-      <Setter Property="Template"><ControlTemplate>
-        <Border Name="Surface" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}">
-          <Border.Transitions><Transitions><BrushTransition Property="Background" Duration="0:0:0.14"/></Transitions></Border.Transitions>
-          <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
-              Foreground="{TemplateBinding Foreground}" Padding="{TemplateBinding Padding}"
-              HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
-              VerticalContentAlignment="Center"/>
-        </Border>
-      </ControlTemplate></Setter>
-    </Style>
-    <Style Selector="Button:pointerover"><Setter Property="Background" Value="{DynamicResource TesseraActionHover}"/></Style>
-    <Style Selector="Button:pressed"><Setter Property="Background" Value="{DynamicResource TesseraActionPressed}"/></Style>
-    <Style Selector="Button:focus-visible"><Setter Property="BorderBrush" Value="{DynamicResource TesseraAccent}"/></Style>
-    <Style Selector="Button.primary, Button.save:enabled">
+    <Style Selector="Button"><Setter Property="Theme" Value="{StaticResource TesseraButton}"/></Style>
+    <Style Selector="Button.save:enabled">
       <Setter Property="Background" Value="{DynamicResource TesseraPrimary}"/><Setter Property="Foreground" Value="{DynamicResource TesseraActionText}"/>
       <Setter Property="BorderBrush" Value="{DynamicResource TesseraAccent}"/>
     </Style>
-    <Style Selector="Button.primary:pointerover, Button.save:enabled:pointerover"><Setter Property="Background" Value="{DynamicResource TesseraPrimaryHover}"/><Setter Property="Foreground" Value="{DynamicResource TesseraHoverText}"/></Style>
-    <Style Selector="Button:disabled"><Setter Property="Background" Value="#302A35"/><Setter Property="Foreground" Value="#AAA0AE"/><Setter Property="BorderBrush" Value="Transparent"/></Style>
+    <Style Selector="Button.save:enabled:pointerover"><Setter Property="Background" Value="{DynamicResource TesseraPrimaryHover}"/><Setter Property="Foreground" Value="{DynamicResource TesseraHoverText}"/></Style>
     <Style Selector="Button.nav">
       <Setter Property="HorizontalAlignment" Value="Stretch"/><Setter Property="HorizontalContentAlignment" Value="Left"/>
       <Setter Property="Foreground" Value="#C9BDC9"/><Setter Property="Background" Value="Transparent"/>
@@ -125,8 +147,8 @@
     <Style Selector="Button.nav.selected /template/ Border#NavIndicator"><Setter Property="Opacity" Value="1"/></Style>
     <Style Selector="Button.nav.selected /template/ Border#NavHighlight, Button.nav.selected:pointerover /template/ Border#NavHighlight"><Setter Property="Background" Value="#20101A"/></Style>
     <Style Selector="Button.nav:focus-visible /template/ Border#NavHighlight"><Setter Property="BoxShadow" Value="inset 0 0 0 1 #A66482"/></Style>
-    <Style Selector="Button.danger"><Setter Property="Foreground" Value="#FFA0AB"/><Setter Property="BorderBrush" Value="#773849"/></Style>
-    <Style Selector="TextBox"><Setter Property="MinHeight" Value="42"/><Setter Property="CornerRadius" Value="9"/><Setter Property="Padding" Value="12,9"/><Setter Property="Background" Value="{DynamicResource TesseraInput}"/><Setter Property="BorderBrush" Value="{DynamicResource TesseraInputBorder}"/><Setter Property="Foreground" Value="#FFFFFF"/></Style>
+    <Style Selector="Button.danger"><Setter Property="Foreground" Value="{DynamicResource TesseraNavAccent}"/><Setter Property="BorderBrush" Value="{DynamicResource TesseraActionBorder}"/></Style>
+    <Style Selector="TextBox"><Setter Property="MinHeight" Value="42"/><Setter Property="CornerRadius" Value="9"/><Setter Property="Padding" Value="12,9"/><Setter Property="Background" Value="{DynamicResource TesseraInput}"/><Setter Property="BorderBrush" Value="{DynamicResource TesseraInputBorder}"/><Setter Property="Foreground" Value="#FFFFFF"/><Setter Property="SelectionBrush" Value="{DynamicResource TesseraSelection}"/><Setter Property="SelectionForegroundBrush" Value="{DynamicResource TesseraSelectionText}"/></Style>
     <Style Selector="ComboBox"><Setter Property="CornerRadius" Value="9"/><Setter Property="MinHeight" Value="42"/><Setter Property="Padding" Value="12,8"/><Setter Property="Background" Value="{DynamicResource TesseraInput}"/><Setter Property="BorderBrush" Value="{DynamicResource TesseraInputBorder}"/><Setter Property="Foreground" Value="#F6EFF6"/></Style>
     <Style Selector="ListBox, TreeView"><Setter Property="Background" Value="#E3191521"/></Style>
     <Style Selector="TextBlock.pending"><Setter Property="Foreground" Value="#FFD8AB"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
@@ -149,11 +171,10 @@
     </Style>
 </Window.Styles>
   <Grid><ui:TileField Name="Tiles"/><Grid Margin="24,18" RowDefinitions="Auto,*,Auto" RowSpacing="14">
-    <Border Name="StatusCard" Padding="16,10" CornerRadius="9" BoxShadow="0 6 16 0 #60000000" BorderBrush="#472331" BorderThickness="1">
-      <Border.Background><LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
-        <GradientStop Color="#180D16" Offset="0"/><GradientStop Color="#110C15" Offset="1"/>
-      </LinearGradientBrush></Border.Background>
-      <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10">
+    <Border Name="StatusCard" CornerRadius="10" BoxShadow="0 6 16 0 #60000000" BorderBrush="{DynamicResource TesseraInputBorder}" BorderThickness="1">
+      <Grid>
+      <ui:StatusBackdrop Name="HeaderBackdrop" IsHitTestVisible="False"/>
+      <Grid Margin="16,10" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10">
         <ui:ConnectionGlyph Name="StatusGlyph" Width="42" Height="42" VerticalAlignment="Center" IsHitTestVisible="False"/>
         <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
           <TextBlock Name="ConnectionTitle" FontSize="20" FontWeight="SemiBold"/>
@@ -162,6 +183,7 @@
         <Button Grid.Column="2" Content="Логи" VerticalAlignment="Center" Click="OpenConnectionLogs"/>
         <Button Name="InstallButton" Classes="primary" Grid.Column="3" Content="Установить службу" IsVisible="False" VerticalAlignment="Center" Click="InstallClick"/>
         <Button Name="Toggle" Grid.Column="3" Classes="primary" VerticalAlignment="Center" Click="ToggleClick"/>
+      </Grid>
       </Grid>
     </Border>
     <Grid Grid.Row="1" RowDefinitions="Auto,*" RowSpacing="8">
@@ -277,9 +299,10 @@
 <Button Content="Экспорт диагностики" Click="Diagnostics"/>
 <Button Content="Импорт настроек прежнего клиента" Click="ImportLegacy"/>
 <TextBlock Text="Переносит подписки, ручные серверы, список доменов и настройки защиты из файла proxy/config.json." Classes="detail"/>
-<Border Margin="0,14,0,0" Padding="14" HorizontalAlignment="Left" CornerRadius="10" BorderBrush="#773849" BorderThickness="1">
- <StackPanel Spacing="9"><TextBlock Text="Удаление приложения" FontWeight="SemiBold"/><Button Content="Удалить Tessera…" Classes="danger" Click="UninstallClick"/></StackPanel>
-</Border>
+<StackPanel Margin="0,14,0,0" Spacing="9">
+ <TextBlock Text="Удаление приложения" FontWeight="SemiBold"/>
+ <Button Content="Удалить Tessera…" Classes="danger" Click="UninstallClick"/>
+</StackPanel>
 </StackPanel></Border>
 </Grid></StackPanel>
 </StackPanel></ScrollViewer></Border>

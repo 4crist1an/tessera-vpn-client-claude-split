@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using System.Collections.ObjectModel;
@@ -171,12 +172,18 @@ public partial class MainWindow : Window
     {
         var log = new TextBox {
             Text = ConnectionLogText(), IsReadOnly = true, AcceptsReturn = true,
-            TextWrapping = Avalonia.Media.TextWrapping.Wrap, FontFamily = new("Consolas"),
+            TextWrapping = TextWrapping.Wrap, FontFamily = new("Consolas"),
+            Background = (IBrush)Resources["TesseraInput"]!,
+            BorderBrush = (IBrush)Resources["TesseraInputBorder"]!,
+            SelectionBrush = (IBrush)Resources["TesseraSelection"]!,
+            SelectionForegroundBrush = (IBrush)Resources["TesseraSelectionText"]!,
+            CornerRadius = new Avalonia.CornerRadius(9),
             Padding = new Avalonia.Thickness(12)
         };
         Avalonia.Automation.AutomationProperties.SetName(log, "Журнал подключения");
-        var copy = new Button { Content = "Скопировать", Padding = new Avalonia.Thickness(14, 8) };
-        var close = new Button { Content = "Закрыть", Padding = new Avalonia.Thickness(14, 8) };
+        var copy = DialogButton("Скопировать");
+        var close = DialogButton("Закрыть");
+        close.IsCancel = true;
         var actions = new StackPanel {
             Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8,
             HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
@@ -187,11 +194,12 @@ public partial class MainWindow : Window
             Children = { log, actions }
         };
         Grid.SetRow(actions, 1);
-        var window = new Window {
-            Title = "Логи подключения", Width = 690, Height = 410, MinWidth = 390, MinHeight = 250,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Background = Avalonia.Media.Brush.Parse("#17111C"), Content = layout
-        };
+        var window = CreateThemedDialog("Логи подключения");
+        window.Width = 690;
+        window.Height = 410;
+        window.MinWidth = 390;
+        window.MinHeight = 250;
+        window.Content = layout;
         close.Click += (_, _) => window.Close();
         copy.Click += async (_, _) => {
             if (window.Clipboard is { } clipboard) await clipboard.SetTextAsync(log.Text ?? "");

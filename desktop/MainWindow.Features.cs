@@ -332,21 +332,18 @@ public partial class MainWindow
     }
     private Task<bool> ConfirmRemoval(string title, string message, string action)
     {
-        var no = new Button { Content = "Отмена", IsCancel = true, Padding = new Avalonia.Thickness(14,9),
-            MinWidth = 100, CornerRadius = new Avalonia.CornerRadius(9) };
-        var yes = new Button { Content = action, Background = Avalonia.Media.Brush.Parse("#F06B9B"),
-            Foreground = Avalonia.Media.Brushes.Black, Padding = new Avalonia.Thickness(14,9),
-            MinWidth = 100, CornerRadius = new Avalonia.CornerRadius(9) };
-        var dialog = new Window {
-            Title = title, Width = 440, SizeToContent = SizeToContent.Height, CanResize = false,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Background = Avalonia.Media.Brush.Parse("#201925"), Foreground = Avalonia.Media.Brushes.White,
-            Content = new StackPanel { Margin = new Avalonia.Thickness(18), Spacing = 16, Children = {
+        var no = DialogButton("Отмена");
+        no.IsCancel = true;
+        var yes = DialogButton(action, primary: true);
+        var dialog = CreateThemedDialog(title);
+        dialog.Width = 440;
+        dialog.SizeToContent = SizeToContent.Height;
+        dialog.CanResize = false;
+        dialog.Content = new StackPanel { Margin = new Avalonia.Thickness(18), Spacing = 16, Children = {
                 new TextBlock { Text = message, TextWrapping = Avalonia.Media.TextWrapping.Wrap },
                 new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 10,
                     HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right, Children = { no, yes } }
-            }}
-        };
+            } };
         dialog.Opened += (_, _) => no.Focus();
         yes.Click += (_, _) => dialog.Close(true);
         no.Click += (_, _) => dialog.Close(false);
