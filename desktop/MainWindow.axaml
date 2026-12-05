@@ -277,7 +277,7 @@
 <Button Content="Экспорт диагностики" Click="Diagnostics"/>
 <Button Content="Импорт настроек прежнего клиента" Click="ImportLegacy"/>
 <TextBlock Text="Переносит подписки, ручные серверы, список доменов и настройки защиты из файла proxy/config.json." Classes="detail"/>
-<Border Margin="0,14,0,0" Padding="14" CornerRadius="10" BorderBrush="#773849" BorderThickness="1">
+<Border Margin="0,14,0,0" Padding="14" HorizontalAlignment="Left" CornerRadius="10" BorderBrush="#773849" BorderThickness="1">
  <StackPanel Spacing="9"><TextBlock Text="Удаление приложения" FontWeight="SemiBold"/><Button Content="Удалить Tessera…" Classes="danger" Click="UninstallClick"/></StackPanel>
 </Border>
 </StackPanel></Border>
