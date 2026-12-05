@@ -158,9 +158,16 @@ public partial class MainWindow : Window
     {
         ConnectionTitle.Text = title;
         StatusGlyph.Update(phase);
+        if (!string.IsNullOrWhiteSpace(Endpoint.Text))
+            detail = $"{detail}\nУзел · {Endpoint.Text}";
         if (connectionDiagnostic == detail) return;
         connectionDiagnostic = detail;
         ToolTip.SetTip(StatusCard, detail);
+        AppendConnectionLog(detail);
+    }
+
+    private void AppendConnectionLog(string detail)
+    {
         connectionLog.Enqueue($"[{DateTime.Now:HH:mm:ss}] {detail}");
         if (connectionLog.Count > 80) connectionLog.Dequeue();
         if (openLog is not null) openLog.Text = ConnectionLogText();
@@ -182,12 +189,14 @@ public partial class MainWindow : Window
         };
         Avalonia.Automation.AutomationProperties.SetName(log, "Журнал подключения");
         var copy = DialogButton("Скопировать");
+        var diagnose = DialogButton("Проверить узел");
+        diagnose.IsEnabled = CanCopyProxy;
         var close = DialogButton("Закрыть");
         close.IsCancel = true;
         var actions = new StackPanel {
             Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8,
             HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
-            Children = { copy, close }
+            Children = { diagnose, copy, close }
         };
         var layout = new Grid {
             Margin = new Avalonia.Thickness(16), RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 12,
@@ -201,6 +210,12 @@ public partial class MainWindow : Window
         window.MinHeight = 250;
         window.Content = layout;
         close.Click += (_, _) => window.Close();
+        diagnose.Click += async (_, _) => {
+            diagnose.IsEnabled = false;
+            string node = Endpoint.Text ?? "Текущее подключение";
+            AppendConnectionLog($"Проверка · {node}\n{await ConnectionProbe.Trace(localProxyPort)}");
+            diagnose.IsEnabled = CanCopyProxy;
+        };
         copy.Click += async (_, _) => {
             if (window.Clipboard is { } clipboard) await clipboard.SetTextAsync(log.Text ?? "");
         };
@@ -208,6 +223,13 @@ public partial class MainWindow : Window
         try { await window.ShowDialog(this); }
         finally { openLog = null; }
     }
+
+    internal bool VpnEnabled => saved.Enabled;
+    internal bool CanToggleFromTray => Toggle.IsVisible && Toggle.IsEnabled;
+    internal bool CanCopyProxy => CopyAppProxy.IsEnabled;
+    internal void ToggleFromTray() => ToggleClick(null, new RoutedEventArgs());
+    internal void ShowLogsFromTray() => OpenConnectionLogs(null, new RoutedEventArgs());
+    internal void CopyProxyFromTray() => CopyAppProxyAddress(null, new RoutedEventArgs());
 
     private bool IsCurrentNode(Node node) => saved.Engine == "xray"
         ? node.XrayConfigPath is not null && string.Equals(node.XrayConfigPath, saved.EngineConfig, StringComparison.OrdinalIgnoreCase)

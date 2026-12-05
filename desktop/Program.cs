@@ -94,6 +94,11 @@ sealed class App : Application
             void Open() { window.Show(); window.WindowState = WindowState.Normal; window.Activate(); }
             var open = new NativeMenuItem("Открыть Tessera");
             open.Click += (_, _) => Open();
+            var toggle = new NativeMenuItem("Включить VPN");
+            var logs = new NativeMenuItem("Логи подключения");
+            var copy = new NativeMenuItem("Скопировать адрес прокси");
+            logs.Click += (_, _) => { Open(); window.ShowLogsFromTray(); };
+            copy.Click += (_, _) => window.CopyProxyFromTray();
             var quit = new NativeMenuItem("Выйти из интерфейса");
             bool exiting = false;
             quit.Click += (_, _) => { exiting = true; lifetime.Shutdown(); };
@@ -104,7 +109,9 @@ sealed class App : Application
                 }
             };
             var tray = new TrayIcon { Icon = icon, ToolTipText = "Tessera",
-                Menu = new NativeMenu { Items = { open, quit } }, IsVisible = true };
+                Menu = new NativeMenu {
+                    Items = { open, toggle, logs, copy, new NativeMenuItemSeparator(), quit }
+                }, IsVisible = true };
             tray.Clicked += (_, _) => Open();
             WindowIcon LoadIcon(string name) {
                 using var stream=AssetLoader.Open(new Uri("avares://Tessera/Assets/"+name+".ico"));
@@ -114,14 +121,22 @@ sealed class App : Application
             var trayReady=LoadIcon("tray-ready");
             var trayWait=LoadIcon("tray-wait");
             var stateTimer=new Avalonia.Threading.DispatcherTimer { Interval=TimeSpan.FromSeconds(3) };
-            stateTimer.Tick+=(_,_)=>{
+            void RefreshTray() {
+                toggle.Header = window.VpnEnabled ? "Выключить VPN" : "Включить VPN";
+                toggle.IsEnabled = window.CanToggleFromTray;
+                copy.IsEnabled = window.CanCopyProxy;
                 try {
                     var status=System.Text.Json.JsonSerializer.Deserialize<EngineStatus>(File.ReadAllText(Engine.StatusFile));
                     bool fresh=status!=null&&DateTimeOffset.UtcNow-status.Time<TimeSpan.FromSeconds(12);
-                    tray.Icon=!fresh ? trayOffline : status!.Revision!=null && status.UpstreamHealthy==true ? trayReady : trayWait;
+                    tray.Icon=!fresh || !window.VpnEnabled ? trayOffline
+                        : status!.Revision!=null && status.UpstreamHealthy==true ? trayReady : trayWait;
+                    tray.ToolTipText = !window.VpnEnabled ? "Tessera · VPN выключен"
+                        : fresh && status!.UpstreamHealthy == true ? "Tessera · VPN подключён" : "Tessera · проверка подключения";
                 } catch(Exception) { tray.Icon=trayOffline; }
-            };
-            tray.Icon=trayOffline;
+            }
+            toggle.Click += (_, _) => { window.ToggleFromTray(); RefreshTray(); };
+            stateTimer.Tick += (_, _) => RefreshTray();
+            RefreshTray();
             stateTimer.Start();
             lifetime.Exit+=(_,_)=>stateTimer.Stop();
             TrayIcon.SetIcons(this, new TrayIcons { tray });
