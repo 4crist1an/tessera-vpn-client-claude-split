@@ -143,26 +143,23 @@
       <Setter Property="ItemContainerTheme" Value="{StaticResource TesseraListItem}"/>
     </Style>
 </Window.Styles>
-  <Grid><ui:TileField Name="Tiles"/><Grid Margin="24,18" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="14">
-    <StackPanel Orientation="Horizontal" Spacing="10">
-      <Image Source="/Assets/logo-512.png" Width="34" Height="34"/>
-      <TextBlock Text="Tessera" FontSize="25" FontWeight="SemiBold" VerticalAlignment="Center"/>
-    </StackPanel>
-    <Border Name="StatusCard" Grid.Row="1" Padding="16,10" CornerRadius="9" BoxShadow="0 6 16 0 #60000000" BorderBrush="#472331" BorderThickness="1">
+  <Grid><ui:TileField Name="Tiles"/><Grid Margin="24,18" RowDefinitions="Auto,*,Auto" RowSpacing="14">
+    <Border Name="StatusCard" Padding="16,10" CornerRadius="9" BoxShadow="0 6 16 0 #60000000" BorderBrush="#472331" BorderThickness="1">
       <Border.Background><LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
         <GradientStop Color="#180D16" Offset="0"/><GradientStop Color="#110C15" Offset="1"/>
       </LinearGradientBrush></Border.Background>
-      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10">
         <ui:ConnectionGlyph Name="StatusGlyph" Width="42" Height="42" VerticalAlignment="Center" IsHitTestVisible="False"/>
         <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
           <TextBlock Name="ConnectionTitle" FontSize="20" FontWeight="SemiBold"/>
           <TextBlock Name="Endpoint" Classes="detail" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
         </StackPanel>
-        <Button Name="InstallButton" Classes="primary" Grid.Column="2" Content="Установить службу" IsVisible="False" VerticalAlignment="Center" Click="InstallClick"/>
-        <Button Name="Toggle" Grid.Column="2" Classes="primary" VerticalAlignment="Center" Click="ToggleClick"/>
+        <Button Grid.Column="2" Content="Логи" VerticalAlignment="Center" Click="OpenConnectionLogs"/>
+        <Button Name="InstallButton" Classes="primary" Grid.Column="3" Content="Установить службу" IsVisible="False" VerticalAlignment="Center" Click="InstallClick"/>
+        <Button Name="Toggle" Grid.Column="3" Classes="primary" VerticalAlignment="Center" Click="ToggleClick"/>
       </Grid>
     </Border>
-    <Grid Grid.Row="2" RowDefinitions="Auto,*" RowSpacing="8">
+    <Grid Grid.Row="1" RowDefinitions="Auto,*" RowSpacing="8">
 <Border Name="Wizard" IsVisible="False" Background="{DynamicResource TesseraPanel}" BorderBrush="#472331" BorderThickness="1" CornerRadius="12" Padding="14">
  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10"><StackPanel Spacing="4"><TextBlock Name="WizardTitle" Text="Настройка · 1 из 3" FontWeight="SemiBold"/><TextBlock Name="WizardText" Classes="detail" Text="Windows один раз запросит права на установку прокси и защиты."/></StackPanel><Button Grid.Column="1" Name="WizardNext" Content="Далее" Click="NextStep" VerticalAlignment="Center"/></Grid>
 </Border>
@@ -182,7 +179,7 @@
 </Border>
 <Border Grid.Column="1" Background="{DynamicResource TesseraPanel}" BorderBrush="#332431" BorderThickness="1" CornerRadius="14">
 <Grid>
-      <Border Name="PageVpn" IsVisible="False"><Grid Margin="18,12" RowDefinitions="Auto,Auto,*,Auto,Auto" RowSpacing="10">
+      <Border Name="PageVpn" IsVisible="False"><Grid Margin="18,12" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="10">
 <Grid ColumnDefinitions="*,Auto"><TextBlock Text="Подключения" FontSize="26" FontWeight="SemiBold"/><Button Name="PingAllButton" Grid.Column="1" Content="Пинг всех серверов" Click="PingNode"/></Grid>
 <Grid Grid.Row="1" ColumnDefinitions="130,130,*,Auto" ColumnSpacing="8" Height="42">
  <ComboBox Name="ConnectionType" Classes="editor" SelectedIndex="0"><ComboBoxItem Content="Подписка"/><ComboBoxItem Content="Прокси"/><ComboBoxItem Content="VLESS"/></ComboBox>
@@ -200,7 +197,8 @@
    </Grid>
  </TreeDataTemplate></TreeView.ItemTemplate>
 </TreeView>
-<WrapPanel Grid.Row="3">
+<StackPanel Grid.Row="3" Spacing="4">
+<WrapPanel>
  <Button Name="ChooseNode" Click="UseNode" Margin="0,0,8,4" MaxWidth="340">
   <TextBlock Name="ChooseNodeLabel" Text="Выбрать" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
  </Button>
@@ -208,7 +206,8 @@
  <Button Name="RefreshSub" Content="Обновить подписку" Click="RefreshSubscriptions" Margin="0,0,8,4"/>
  <Button Name="RemoveSub" Classes="danger" Content="Удалить подписку" Click="DeleteSubscription" Margin="0,0,8,4"/>
 </WrapPanel>
-<TextBlock Grid.Row="4" Name="NodesStatus" Classes="detail" Text="Выбери сервер для подключения или заголовок для управления подпиской."/>
+<TextBlock Name="NodesStatus" Classes="detail" IsVisible="False"/>
+</StackPanel>
 </Grid></Border>
 
 
@@ -353,7 +352,7 @@
 
 
 </Grid></Border></Grid></Grid>
-    <Grid Grid.Row="3" ColumnDefinitions="*,Auto" ColumnSpacing="10">
+    <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="10">
       <TextBlock Name="Feedback" Text="" VerticalAlignment="Center" Classes="detail"/>
       <Button Name="SaveButton" Classes="save" Grid.Column="1" Content="Сохранить изменения" Click="SaveClick"/>
     </Grid>

@@ -14,6 +14,10 @@ public partial class MainWindow
     private static string MotionFile => Path.Combine(Profile.Folder,"reduce-motion");
 
     private void InitFeatures() {
+        NodesStatus.PropertyChanged += (_, change) => {
+            if (change.Property == TextBlock.TextProperty)
+                NodesStatus.IsVisible = !string.IsNullOrWhiteSpace(NodesStatus.Text);
+        };
         try { catalog=Catalog.Load(); } catch (Exception) { NodesStatus.Text="Не удалось открыть локальный каталог."; }
         Tiles.Attach(this);
         SelectPage(0);

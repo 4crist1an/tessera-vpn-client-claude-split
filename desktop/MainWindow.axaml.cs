@@ -17,6 +17,8 @@ public partial class MainWindow : Window
 {
     private Profile saved = Profile.Initial;
     private string connectionDiagnostic = "";
+    private readonly Queue<string> connectionLog = new();
+    private TextBox? openLog;
     private readonly UserXray userXray = new();
     private string? profileLoadError;
     private bool xrayConfigNeedsImport;
@@ -155,8 +157,48 @@ public partial class MainWindow : Window
     {
         ConnectionTitle.Text = title;
         StatusGlyph.Update(phase);
+        if (connectionDiagnostic == detail) return;
         connectionDiagnostic = detail;
         ToolTip.SetTip(StatusCard, detail);
+        connectionLog.Enqueue($"[{DateTime.Now:HH:mm:ss}] {detail}");
+        if (connectionLog.Count > 80) connectionLog.Dequeue();
+        if (openLog is not null) openLog.Text = ConnectionLogText();
+    }
+
+    private string ConnectionLogText() => string.Join(Environment.NewLine + Environment.NewLine, connectionLog);
+
+    private async void OpenConnectionLogs(object? sender, RoutedEventArgs args)
+    {
+        var log = new TextBox {
+            Text = ConnectionLogText(), IsReadOnly = true, AcceptsReturn = true,
+            TextWrapping = Avalonia.Media.TextWrapping.Wrap, FontFamily = new("Consolas"),
+            Padding = new Avalonia.Thickness(12)
+        };
+        Avalonia.Automation.AutomationProperties.SetName(log, "Журнал подключения");
+        var copy = new Button { Content = "Скопировать", Padding = new Avalonia.Thickness(14, 8) };
+        var close = new Button { Content = "Закрыть", Padding = new Avalonia.Thickness(14, 8) };
+        var actions = new StackPanel {
+            Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8,
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
+            Children = { copy, close }
+        };
+        var layout = new Grid {
+            Margin = new Avalonia.Thickness(16), RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 12,
+            Children = { log, actions }
+        };
+        Grid.SetRow(actions, 1);
+        var window = new Window {
+            Title = "Логи подключения", Width = 690, Height = 410, MinWidth = 390, MinHeight = 250,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = Avalonia.Media.Brush.Parse("#17111C"), Content = layout
+        };
+        close.Click += (_, _) => window.Close();
+        copy.Click += async (_, _) => {
+            if (window.Clipboard is { } clipboard) await clipboard.SetTextAsync(log.Text ?? "");
+        };
+        openLog = log;
+        try { await window.ShowDialog(this); }
+        finally { openLog = null; }
     }
 
     private bool IsCurrentNode(Node node) => saved.Engine == "xray"
