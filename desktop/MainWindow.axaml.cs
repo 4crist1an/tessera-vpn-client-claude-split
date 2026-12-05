@@ -34,8 +34,8 @@ public partial class MainWindow : Window
                 var previous = Path.Combine(Path.GetDirectoryName(Profile.Folder)!, "ClaudeSplitDesktop", "profile.json");
                 if (File.Exists(previous)) saved = Profile.Read(previous);
             }
-            if (saved.Hwid is null) {
-                var updated = saved.WithDeviceId();
+            var updated = saved.WithDeviceId().UpdateChatGptPreset();
+            if (!ReferenceEquals(updated, saved)) {
                 SecretStore.Save(updated);
                 saved = updated;
             }
@@ -297,13 +297,13 @@ public partial class MainWindow : Window
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private (CheckBox Box,string[] Domains)[] Presets() => [
         (ClaudeSites, ["claude.ai","anthropic.com"]),
-        (ChatSites, ["chatgpt.com","openai.com","oaistatic.com","oaiusercontent.com","chatgpt.livekit.cloud"]),
+        (ChatSites, Profile.ChatGptDomains),
         (GeminiSites, ["gemini.google.com","generativelanguage.googleapis.com"])];
 
     private void LoadDomains() {
         var remaining = saved.Domains.ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var (box, domains) in Presets()) {
-            box.IsChecked = domains.All(remaining.Contains);
+            box.IsChecked = domains.All(host => Profile.CoversDomain(remaining, host));
             if (box.IsChecked == true) remaining.ExceptWith(domains);
         }
         DomainBox.Text = string.Join(Environment.NewLine,remaining);

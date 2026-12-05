@@ -9,6 +9,13 @@ namespace ClaudeSplit;
 
 public sealed record Profile(bool Enabled, string Server, string[] Apps, string[] Domains)
 {
+    private static readonly string[] ChatGptBaseDomains =
+        ["chatgpt.com", "openai.com", "oaistatic.com", "oaiusercontent.com", "chatgpt.livekit.cloud"];
+    internal static readonly string[] ChatGptDomains = [
+        ..ChatGptBaseDomains, "cdn.openaimerge.com", "challenges.cloudflare.com",
+        "cdn.workos.com", "forwarder.workos.com", "images.workoscdn.com", "setup.workos.com", "workos.imgix.net"
+    ];
+
     public bool ProtectClaude { get; init; } = true;
     public bool ProtectChat { get; init; }
     // Keep Apps as the firewall block list so already installed services can read new profiles.
@@ -91,6 +98,17 @@ public sealed record Profile(bool Enabled, string Server, string[] Apps, string[
     public Profile WithDeviceId() => Hwid is null
         ? this with { Hwid = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant() }
         : this;
+
+    internal Profile UpdateChatGptPreset()
+    {
+        if (!ChatGptBaseDomains.All(host => CoversDomain(Domains, host))) return this;
+        var missing = ChatGptDomains.Where(host => !CoversDomain(Domains, host)).ToArray();
+        return missing.Length == 0 ? this : (this with { Domains = [..Domains, ..missing] }).Validate();
+    }
+
+    internal static bool CoversDomain(IEnumerable<string> domains, string host) =>
+        domains.Any(domain => host.Equals(domain, StringComparison.OrdinalIgnoreCase) ||
+            host.EndsWith("." + domain, StringComparison.OrdinalIgnoreCase));
 
     public static void Write(string path, string contents, bool privateFile = false)
     {
