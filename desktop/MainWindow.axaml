@@ -2,6 +2,10 @@
         xmlns:ui="using:ClaudeSplit" x:Class="ClaudeSplit.MainWindow" Title="Tessera" FontFamily="Segoe UI" FontSize="14" Foreground="#F6EFF6" Width="1040" Height="760"
         MinWidth="790" MinHeight="570" Background="#07070A" WindowStartupLocation="CenterScreen">
   <Window.Resources>
+ <ControlTheme x:Key="TesseraButton" TargetType="Button">
+  <Setter Property="HorizontalContentAlignment" Value="Center"/>
+  <Setter Property="FocusAdorner" Value="{x:Null}"/>
+ </ControlTheme>
  <ui:DisclosureRotation x:Key="DisclosureRotation"/>
  <SolidColorBrush x:Key="TesseraAccent">#F06B9B</SolidColorBrush>
  <SolidColorBrush x:Key="TesseraAccentTint">#3C1A2C</SolidColorBrush>
@@ -74,6 +78,7 @@
     <Style Selector="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style>
     <Style Selector="TextBlock.detail"><Setter Property="Foreground" Value="#C0B9C9"/><Setter Property="FontSize" Value="14"/></Style>
     <Style Selector="Button">
+      <Setter Property="Theme" Value="{StaticResource TesseraButton}"/>
       <Setter Property="Foreground" Value="#F6EFF6"/><Setter Property="Background" Value="{DynamicResource TesseraAction}"/>
       <Setter Property="BorderBrush" Value="{DynamicResource TesseraActionBorder}"/><Setter Property="BorderThickness" Value="1"/>
       <Setter Property="CornerRadius" Value="10"/><Setter Property="Padding" Value="14,9"/>
@@ -97,7 +102,7 @@
       <Setter Property="BorderBrush" Value="{DynamicResource TesseraAccent}"/>
     </Style>
     <Style Selector="Button.primary:pointerover, Button.save:enabled:pointerover"><Setter Property="Background" Value="{DynamicResource TesseraPrimaryHover}"/><Setter Property="Foreground" Value="{DynamicResource TesseraHoverText}"/></Style>
-    <Style Selector="Button:disabled"><Setter Property="Background" Value="#211D29"/><Setter Property="Foreground" Value="#8D8495"/><Setter Property="BorderBrush" Value="#38303F"/></Style>
+    <Style Selector="Button:disabled"><Setter Property="Background" Value="#302A35"/><Setter Property="Foreground" Value="#AAA0AE"/><Setter Property="BorderBrush" Value="Transparent"/></Style>
     <Style Selector="Button.nav">
       <Setter Property="HorizontalAlignment" Value="Stretch"/><Setter Property="HorizontalContentAlignment" Value="Left"/>
       <Setter Property="Foreground" Value="#C9BDC9"/><Setter Property="Background" Value="Transparent"/>

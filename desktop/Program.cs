@@ -2,7 +2,9 @@ using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Themes.Fluent;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Platform;
+using Avalonia.Styling;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
@@ -70,6 +72,14 @@ sealed class App : Application
 {
     public override void Initialize() {
         Styles.Add(new FluentTheme());
+        Styles.Add(new Style(selector => Selectors.Or(
+            selector.Is<Button>().Not(state => state.Class(":disabled")),
+            selector.Is<ComboBox>().Not(state => state.Class(":disabled")),
+            selector.Is<ListBoxItem>().Not(state => state.Class(":disabled")),
+            selector.Is<TreeViewItem>().Not(state => state.Class(":disabled")),
+            selector.Is<Slider>().Not(state => state.Class(":disabled")))) {
+            Setters = { new Setter(InputElement.CursorProperty, new Cursor(StandardCursorType.Hand)) }
+        });
         Styles.Add(new Avalonia.Markup.Xaml.Styling.StyleInclude((Uri?)null) {
             Source=new Uri("avares://Avalonia.Controls.ColorPicker/Themes/Fluent/Fluent.xaml")
         });
