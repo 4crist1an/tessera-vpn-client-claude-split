@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
@@ -158,9 +159,13 @@ public partial class MainWindow
         ConnectionName.Text="";
         ReloadNodes();
     });
-    private async void UseNode(object? sender,RoutedEventArgs e) => await WithNodes(() => {
-        if (NodeList.SelectedItem is not ConnectionRow { Node: { } node } || profileLoadError is not null || IsCurrentNode(node))
-            return Task.CompletedTask;
+    private async void UseNode(object? sender, RoutedEventArgs e) {
+        if (NodeList.SelectedItem is ConnectionRow { Node: { } node })
+            await WithNodes(() => SelectNode(node));
+    }
+
+    private Task SelectNode(Node node) {
+        if (profileLoadError is not null || IsCurrentNode(node)) return Task.CompletedTask;
         var candidate = node.XrayConfigPath is null
             ? saved with { Engine = "sing-box", Server = node.Address }
             : PrepareXrayConfig(saved with { Engine = "xray", EngineConfig = node.XrayConfigPath });
@@ -170,7 +175,37 @@ public partial class MainWindow
                 saved.EngineConfigId == candidate.EngineConfigId)
             NodesStatus.Text = $"Выбран {node.Name}.";
         return Task.CompletedTask;
-    });
+    }
+
+    private void OpenNodeMenu(object? sender, ContextRequestedEventArgs e)
+    {
+        if (sender is not Control { DataContext: ConnectionRow { Node: { } node } row } anchor)
+            return;
+
+        NodeList.SelectedItem = row;
+        var check = new MenuItem { Header = "Проверить этот узел", IsEnabled = !busy };
+        var choose = new MenuItem {
+            Header = "Выбрать", IsEnabled = !busy && profileLoadError is null && !IsCurrentNode(node)
+        };
+        check.Click += async (_, _) => await WithNodes(async () => {
+            row.Latency = "Проверяю…";
+            string result = await CheckNodeLatency(row, CancellationToken.None);
+            NodesStatus.Text = $"{node.Name} · {result}";
+        });
+        choose.Click += async (_, _) => await WithNodes(() => SelectNode(node));
+        var menu = new ContextMenu {
+            Placement = e.TryGetPosition(anchor, out _) ? PlacementMode.Pointer : PlacementMode.Bottom,
+            CornerRadius = new Avalonia.CornerRadius(10),
+            Background = (Avalonia.Media.IBrush)Resources["TesseraDialogBackground"]!,
+            BorderBrush = (Avalonia.Media.IBrush)Resources["TesseraInputBorder"]!,
+            BorderThickness = new Avalonia.Thickness(1),
+            Items = { check, choose }
+        };
+        menu.Resources["MenuFlyoutItemBackgroundPointerOver"] = Resources["TesseraActionHover"];
+        menu.Resources["MenuFlyoutItemBackgroundPressed"] = Resources["TesseraActionPressed"];
+        menu.Open(anchor);
+        e.Handled = true;
+    }
 
     private async void DeleteConnection(object? sender, RoutedEventArgs e) => await WithNodes(async () => {
         if (NodeList.SelectedItem is not ConnectionRow { Node: { } node } ||
@@ -233,32 +268,37 @@ public partial class MainWindow
         PingAllButton.IsEnabled=false;
         try {
             foreach(var row in rows) row.Latency="Проверяю…";
-            await Parallel.ForEachAsync(rows,new ParallelOptions{MaxDegreeOfParallelism=4},async (row,token)=>{
-                string result;
-                try {
-                    var node = row.Node!;
-                    if (node.XrayConfigPath is { } path) {
-                        long? elapsed = await UserXray.Test(XrayConfig.Read(path), token);
-                        result = elapsed is long delay ? $"HTTPS {delay} мс" : "Нет ответа";
-                    } else if (new Uri(node.Address).IsLoopback) {
-                        using var web = Engine.ProbeClient(new Uri(node.Address).Port, TimeSpan.FromSeconds(8));
-                        result = await Engine.CheckUpstream(web, token) ? "HTTPS OK" : "Нет ответа";
-                    } else {
-                        var elapsed = await Catalog.Ping(node);
-                        result = elapsed == 0 ? "TCP <1 мс" : $"TCP {elapsed} мс";
-                    }
-                }
-                catch(OperationCanceledException) { result="Тайм-аут"; }
-                catch(System.Net.Sockets.SocketException) { result="Недоступен"; }
-                catch(Exception) { result="Ошибка запуска"; }
-                await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(()=>{
-                    row.Latency=result;
-                    latencies[row.Node!.XrayConfigPath ?? row.Node.Address]=result;
-                });
-            });
+            await Parallel.ForEachAsync(rows, new ParallelOptions { MaxDegreeOfParallelism = 4 },
+                async (row, token) => { await CheckNodeLatency(row, token); });
             NodesStatus.Text=$"Проверено узлов · {rows.Length}. HTTPS показывает ответ через прокси.";
         } finally { PingAllButton.IsEnabled=true; }
     });
+
+    private async Task<string> CheckNodeLatency(ConnectionRow row, CancellationToken token)
+    {
+        var node = row.Node!;
+        string result;
+        try {
+            if (node.XrayConfigPath is { } path) {
+                long? elapsed = await UserXray.Test(XrayConfig.Read(path), token);
+                result = elapsed is long delay ? $"HTTPS {delay} мс" : "Нет ответа";
+            } else if (new Uri(node.Address).IsLoopback) {
+                using var web = Engine.ProbeClient(new Uri(node.Address).Port, TimeSpan.FromSeconds(8));
+                result = await Engine.CheckUpstream(web, token) ? "HTTPS OK" : "Нет ответа";
+            } else {
+                var elapsed = await Catalog.Ping(node);
+                result = elapsed == 0 ? "TCP <1 мс" : $"TCP {elapsed} мс";
+            }
+        }
+        catch (OperationCanceledException) { result = "Тайм-аут"; }
+        catch (System.Net.Sockets.SocketException) { result = "Недоступен"; }
+        catch (Exception) { result = "Ошибка запуска"; }
+        await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => {
+            row.Latency = result;
+            latencies[node.XrayConfigPath ?? node.Address] = result;
+        });
+        return result;
+    }
 
     private async void ImportLegacy(object? sender,RoutedEventArgs e) => await WithNodes(async ()=>{
         var files=await StorageProvider.OpenFilePickerAsync(new() {Title="Выберите прежний proxy/config.json",
