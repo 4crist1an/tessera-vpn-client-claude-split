@@ -50,9 +50,6 @@ internal static class Program
         } else if (args is ["--install-service", var profile]) {
             try { Installer.InstallService(profile).GetAwaiter().GetResult(); }
             catch (Exception e) { Console.Error.WriteLine(e.Message); Environment.ExitCode = 1; }
-        } else if (args is ["--import-xray", var configPath, var configId] && OperatingSystem.IsWindows()) {
-            try { Installer.ImportXray(configPath, configId); }
-            catch(Exception e) { Console.Error.WriteLine(e.Message); Environment.ExitCode=1; }
         } else if (args is ["--upgrade-service"] && OperatingSystem.IsWindows()) {
             try { Installer.UpgradeService(); } catch (Exception) { Environment.ExitCode=1; }
         } else if (args is ["--service"]) {

@@ -48,9 +48,9 @@ public partial class MainWindow
         var selected=NodeList.SelectedItem as ConnectionRow;
         ConnectionRow Row(Node node) {
             var row=new ConnectionRow(node.Name,node);
-            if (node.XrayConfigPath is not null) row.Latency = "При подключении";
+            if (latencies.TryGetValue(node.XrayConfigPath ?? node.Address,out var ping)) row.Latency=ping;
+            else if (node.XrayConfigPath is not null) row.Latency = "—";
             else if (new Uri(node.Address).IsLoopback) row.Latency = "Локальный";
-            else if(latencies.TryGetValue(node.Address,out var ping)) row.Latency=ping;
             return row;
         }
         var groups=new List<ConnectionRow>();
@@ -148,16 +148,18 @@ public partial class MainWindow
         ConnectionName.Text="";
         ReloadNodes();
     });
-    private async void UseNode(object? sender,RoutedEventArgs e) => await WithNodes(async () => {
-        if (NodeList.SelectedItem is not ConnectionRow { Node: { } node } || profileLoadError is not null) return;
+    private async void UseNode(object? sender,RoutedEventArgs e) => await WithNodes(() => {
+        if (NodeList.SelectedItem is not ConnectionRow { Node: { } node } || profileLoadError is not null)
+            return Task.CompletedTask;
         var candidate = node.XrayConfigPath is null
             ? saved with { Engine = "sing-box", Server = node.Address }
-            : await InstallXrayConfig(saved with { Engine = "xray", EngineConfig = node.XrayConfigPath });
+            : PrepareXrayConfig(saved with { Engine = "xray", EngineConfig = node.XrayConfigPath });
         Save(candidate, false);
         LoadEngineOptions();
         if (saved.Engine == candidate.Engine && saved.Server == candidate.Server &&
                 saved.EngineConfigId == candidate.EngineConfigId)
             NodesStatus.Text = $"Выбран {node.Name}.";
+        return Task.CompletedTask;
     });
 
     private async void DeleteConnection(object? sender, RoutedEventArgs e) => await WithNodes(async () => {
@@ -216,25 +218,35 @@ public partial class MainWindow
     });
 
     private async void PingNode(object? sender,RoutedEventArgs e) => await WithNodes(async ()=>{
-        var rows=ServerRows.Where(row => row.Node is { XrayConfigPath: null } node && !new Uri(node.Address).IsLoopback).ToArray();
-        if(rows.Length==0) { NodesStatus.Text="Xray проверяет доступность через прокси после выбора узла."; return; }
+        var rows=ServerRows.ToArray();
+        if(rows.Length==0) { NodesStatus.Text="Добавьте подписку или сервер для проверки."; return; }
         PingAllButton.IsEnabled=false;
         try {
             foreach(var row in rows) row.Latency="Проверяю…";
-            await Parallel.ForEachAsync(rows,new ParallelOptions{MaxDegreeOfParallelism=12},async (row,_)=>{
+            await Parallel.ForEachAsync(rows,new ParallelOptions{MaxDegreeOfParallelism=4},async (row,token)=>{
                 string result;
                 try {
-                    var elapsed = await Catalog.Ping(row.Node!);
-                    result = elapsed == 0 ? "TCP <1 мс" : $"TCP {elapsed} мс";
+                    var node = row.Node!;
+                    if (node.XrayConfigPath is { } path) {
+                        long? elapsed = await UserXray.Test(XrayConfig.Read(path), token);
+                        result = elapsed is long delay ? $"HTTPS {delay} мс" : "Нет ответа";
+                    } else if (new Uri(node.Address).IsLoopback) {
+                        using var web = Engine.ProbeClient(new Uri(node.Address).Port, TimeSpan.FromSeconds(8));
+                        result = await Engine.CheckUpstream(web, token) ? "HTTPS OK" : "Нет ответа";
+                    } else {
+                        var elapsed = await Catalog.Ping(node);
+                        result = elapsed == 0 ? "TCP <1 мс" : $"TCP {elapsed} мс";
+                    }
                 }
                 catch(OperationCanceledException) { result="Тайм-аут"; }
                 catch(System.Net.Sockets.SocketException) { result="Недоступен"; }
+                catch(Exception) { result="Ошибка запуска"; }
                 await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(()=>{
                     row.Latency=result;
-                    latencies[row.Node!.Address]=result;
+                    latencies[row.Node!.XrayConfigPath ?? row.Node.Address]=result;
                 });
             });
-            NodesStatus.Text=$"Проверено TCP-портов · {rows.Length}. Доступность узла подтверждается запросом через прокси.";
+            NodesStatus.Text=$"Проверено узлов · {rows.Length}. HTTPS показывает ответ через прокси.";
         } finally { PingAllButton.IsEnabled=true; }
     });
 

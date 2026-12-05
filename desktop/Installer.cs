@@ -17,7 +17,7 @@ internal static class Installer
     public static bool Packaged => File.Exists(SourceEngine);
     public static bool Registered => File.Exists(Path.Combine(Engine.Root, "profile-path.txt"));
 
-    private const string ServiceProtocol = "4";
+    private const string ServiceProtocol = "5";
     private static string ProtocolFile => Path.Combine(Engine.Root,"service-version.txt");
     public static bool RequiresServiceUpgrade => OperatingSystem.IsWindows() && Registered && Packaged && !CurrentService();
 
@@ -82,23 +82,6 @@ internal static class Installer
             Directory.CreateDirectory(agents);
             WriteResource("tray.plist", Path.Combine(agents, "dev.claudesplit.tray.plist"));
         }
-    }
-
-    [SupportedOSPlatform("windows")]
-    internal static Task ImportXrayAsync(string configPath, string configId) => Run(new ProcessStartInfo(Exe) {
-        UseShellExecute = true, Verb = "runas", ArgumentList = { "--import-xray", configPath, configId }
-    });
-
-    [SupportedOSPlatform("windows")]
-    internal static void ImportXray(string configPath, string configId)
-    {
-        if (!Registered || !Path.IsPathFullyQualified(configPath))
-            throw new IOException("Сначала установите службу и выберите конфиг Xray.");
-        var json = XrayConfig.Read(configPath);
-        _ = XrayConfig.ProxyPort(json);
-        if (XrayConfig.Id(json) != configId) throw new IOException("Конфиг изменился перед импортом.");
-        InstallXrayFiles(Path.Combine(Engine.Root, "app"), required: true);
-        Profile.Write(XrayConfig.Installed(configId), json, privateFile: true);
     }
 
     private static void InstallXrayFiles(string destination, bool required)

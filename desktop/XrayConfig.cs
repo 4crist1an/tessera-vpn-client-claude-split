@@ -8,7 +8,6 @@ internal static class XrayConfig
 {
     public const string BinaryHash = "1CA7A2CF61BA2C5D20B21A80D405B57933939751081CB289F07BD8DDF7CC3185";
     public static bool ValidId(string? id) => id is { Length: 64 } && id.All(Uri.IsHexDigit);
-    public static string Installed(string id) => Path.Combine(Engine.Root, "private", $"xray-{id}.json");
     public static string Binary => Path.Combine(Engine.Root, "app", "xray.exe");
 
     public static int ProxyPort(string json)

@@ -58,7 +58,7 @@ sealed class Engine(ILogger<Engine> logger) : BackgroundService
                         continue;
                     }
                     bool xray = profile.Engine == "xray";
-                    var target = (profile.Engine, xray ? XrayConfig.Installed(profile.EngineConfigId!) : profile.Server);
+                    var target = (profile.Engine, xray ? profile.EngineConfigId! : profile.Server);
                     if (child is { HasExited: true }) {
                         child.WaitForExit();
                         int exit = child.ExitCode;
@@ -67,11 +67,8 @@ sealed class Engine(ILogger<Engine> logger) : BackgroundService
                         CaptureFailure(exit);
                         throw new IOException($"Движок не запустился или завершился (код {exit}).");
                     }
-                    if (child is null || running != target) {
+                    if (running != target || (!xray && child is null)) {
                         upstreamHealthy = null; nextProbe = DateTimeOffset.MinValue;
-                        var binary = xray ? XrayConfig.Binary : singBox;
-                        var source = xray ? target.Item2 : config;
-                        int requestedPort = xray ? XrayConfig.ProxyPort(XrayConfig.Read(source)) : 10809;
                         if (child is { HasExited: false }) {
                             Report("Применяются новые правила", null);
                             child.Kill(true);
@@ -79,23 +76,21 @@ sealed class Engine(ILogger<Engine> logger) : BackgroundService
                         }
                         child?.Dispose();
                         child = null;
-                        if (xray) EnsureFree(requestedPort);
-                        else requestedPort = Available(10809,10810);
-                        if (!xray) Profile.Write(config, Routing.Config(profile, secret, requestedPort), true);
-                        lock (childOutput) childOutput.Clear();
-                        var start = StartInfo(binary, xray ? ["run", "-config", source] : ["run", "-c", source]);
-                        child = Process.Start(start) ?? throw new IOException("Движок не запустился.");
-                        child.ErrorDataReceived += RecordOutput;
-                        child.OutputDataReceived += RecordOutput;
-                        child.BeginErrorReadLine();
-                        child.BeginOutputReadLine();
+                        int requestedPort = xray ? UserXray.Port : Available(10809, 10810);
+                        if (!xray) {
+                            Profile.Write(config, Routing.Config(profile, secret, requestedPort), true);
+                            lock (childOutput) childOutput.Clear();
+                            child = Process.Start(StartInfo(singBox, ["run", "-c", config]))
+                                ?? throw new IOException("Движок не запустился.");
+                            child.ErrorDataReceived += RecordOutput;
+                            child.OutputDataReceived += RecordOutput;
+                            child.BeginErrorReadLine();
+                            child.BeginOutputReadLine();
+                        }
                         running = target;
                         Volatile.Write(ref proxyPort, requestedPort);
                         network?.Dispose();
-                        network = new HttpClient(new HttpClientHandler {
-                            Proxy = new System.Net.WebProxy("127.0.0.1", requestedPort),
-                            AllowAutoRedirect = false
-                        }) { Timeout = TimeSpan.FromSeconds(5) };
+                        network = ProbeClient(requestedPort, TimeSpan.FromSeconds(xray ? 9 : 5));
                     }
                     if (!xray) {
                         using var ping = await api.GetAsync("version", token);
@@ -135,13 +130,6 @@ sealed class Engine(ILogger<Engine> logger) : BackgroundService
         return info;
     }
 
-    static void EnsureFree(int port)
-    {
-        using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, port);
-        try { listener.Start(); }
-        catch (System.Net.Sockets.SocketException) { throw new IOException($"Локальный порт Xray {port} занят."); }
-    }
-
     void RecordOutput(object sender, DataReceivedEventArgs args)
     {
         if (args.Data is not { Length: > 0 } line) return;
@@ -166,6 +154,10 @@ sealed class Engine(ILogger<Engine> logger) : BackgroundService
 
     internal static async Task<bool> CheckUpstream(HttpClient network, CancellationToken token) =>
         await Probe(network, token) is null;
+
+    internal static HttpClient ProbeClient(int port, TimeSpan timeout) => new(new HttpClientHandler {
+        Proxy = new System.Net.WebProxy("127.0.0.1", port), AllowAutoRedirect = false
+    }) { Timeout = timeout };
 
     static async Task<string?> Probe(HttpClient network, CancellationToken token) {
         try {

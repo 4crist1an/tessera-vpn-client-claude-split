@@ -16,6 +16,7 @@ public sealed record AppEntry(string Path)
 public partial class MainWindow : Window
 {
     private Profile saved = Profile.Initial;
+    private readonly UserXray userXray = new();
     private string? profileLoadError;
     private bool xrayConfigNeedsImport;
     private string? pacRevision;
@@ -70,7 +71,7 @@ public partial class MainWindow : Window
         UpdateDraft();
         timer.Tick += (_, _) => Refresh();
         timer.Start(); InitFeatures();
-        Closed += (_, _) => timer.Stop();
+        Closed += (_, _) => { timer.Stop(); userXray.Dispose(); };
     }
     private async void InstallClick(object? sender, RoutedEventArgs args) {
         InstallButton.IsEnabled = false;
@@ -93,6 +94,7 @@ public partial class MainWindow : Window
                 : core!=null ? $"Ядро {core} готово к запуску" : "Пакет Flowseal не установлен";
         }
         var upgrade=Installer.RequiresServiceUpgrade;
+        if (OperatingSystem.IsWindows()) userXray.Sync(saved, Installer.Registered && !upgrade && profileLoadError is null);
         InstallButton.Content=upgrade ? "Обновить службу" : "Установить службу";
         InstallButton.IsVisible = upgrade || (Installer.Packaged && !Installer.Registered);
         Toggle.IsVisible = !InstallButton.IsVisible;
@@ -134,6 +136,8 @@ public partial class MainWindow : Window
                     : status.UpstreamHealthy == false ? "Ошибка подключения к серверу" : "Работа сервера не подтверждена";
                 if(saved.Enabled) { localProxyPort=status.ProxyPort; LocalProxy.Text=$"SOCKS5 / HTTP · 127.0.0.1:{localProxyPort}"; ConfigureTelegram.IsEnabled=CopyAppProxy.IsEnabled=true; }
                 State.Text = saved.Enabled ? StatusDetail(status) : status.Message;
+                if (saved.Engine == "xray" && userXray.Error is { } localError)
+                    State.Text += "\nXray · " + localError;
             }
         } catch (IOException) { State.Text = "Служба недоступна · защита не подтверждена"; }
           catch (Exception) { State.Text = "Не удалось прочитать состояние службы"; }
@@ -327,13 +331,12 @@ public partial class MainWindow : Window
         }
     }
 
-    private async void SaveClick(object? sender, RoutedEventArgs args) {
+    private void SaveClick(object? sender, RoutedEventArgs args) {
         try {
             var candidate = Draft();
             if (candidate.Engine == "xray" && (xrayConfigNeedsImport || candidate.EngineConfig != saved.EngineConfig
                     || candidate.EngineConfigId is null)) {
-                SaveButton.IsEnabled = false;
-                candidate = await InstallXrayConfig(candidate);
+                candidate = PrepareXrayConfig(candidate);
             }
             Save(candidate, true);
         } catch (Exception e) {
@@ -342,7 +345,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private async Task<Profile> InstallXrayConfig(Profile candidate) {
+    private Profile PrepareXrayConfig(Profile candidate) {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Xray доступен в Windows.");
         if (!Installer.Registered || Installer.RequiresServiceUpgrade)
             throw new IOException("Сначала установите или обновите службу Tessera.");
@@ -351,7 +354,6 @@ public partial class MainWindow : Window
         var json = XrayConfig.Read(path);
         _ = XrayConfig.ProxyPort(json);
         var updated = (candidate with { EngineConfigId = XrayConfig.Id(json) }).Validate();
-        await Installer.ImportXrayAsync(path, updated.EngineConfigId!);
         xrayConfigNeedsImport = false;
         return updated;
     }
