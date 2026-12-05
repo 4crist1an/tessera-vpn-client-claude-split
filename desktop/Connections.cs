@@ -33,13 +33,23 @@ internal sealed record Catalog(List<Subscription> Subscriptions,List<Node> Nodes
         System.Text.RegularExpressions.Regex.IsMatch(name,
             @"(?i)\b(t\.me/|shuka\.site|перейдите|приложение\s+скоро|используйте\s+бота|не\s+поддерживается|ссылка\s+на\s+бота)");
 
-    public static async Task<Node[]> Fetch(Subscription sub, string hwid) {
+    public static async Task<Node[]> Fetch(Subscription sub, Profile profile) {
         using var web=new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout=TimeSpan.FromSeconds(25) };
-        web.DefaultRequestHeaders.UserAgent.ParseAdd("Happ/4.6.0");
-        web.DefaultRequestHeaders.Add("X-HWID", hwid);
+        if (profile.OmitSubscriptionDeviceId) {
+            web.DefaultRequestHeaders.UserAgent.ParseAdd("Tessera");
+        } else {
+            var hwid = profile.Hwid ?? throw new FormatException("Не удалось открыть идентификатор устройства.");
+            web.DefaultRequestHeaders.UserAgent.ParseAdd("Happ/4.6.0");
+            web.DefaultRequestHeaders.Add("X-HWID", hwid);
+        }
         web.MaxResponseContentBufferSize=2*1024*1024;
         using var response=await web.GetAsync(sub.Url);
-        if(!response.IsSuccessStatusCode) throw new FormatException($"Сервер подписки вернул HTTP {(int)response.StatusCode}.");
+        if (!response.IsSuccessStatusCode) {
+            string message = $"Сервер подписки вернул HTTP {(int)response.StatusCode}.";
+            if (profile.OmitSubscriptionDeviceId && (int)response.StatusCode is 400 or 401 or 403)
+                message += " Отправка HWID выключена. Если провайдер требует идентификатор, включите его в настройках.";
+            throw new FormatException(message);
+        }
         var payload=(await response.Content.ReadAsStringAsync()).Trim();
         if (payload.Length > 0 && payload[0] is '{' or '[')
             return ParseXraySubscription(payload, sub.Name, XrayConfig.SaveSubscription);

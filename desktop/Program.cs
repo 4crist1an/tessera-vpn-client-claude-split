@@ -24,7 +24,7 @@ internal static class Program
                 int online=0;
                 foreach (var subscription in catalog.Subscriptions.ToArray()) {
                     try {
-                        var nodes=Catalog.Fetch(subscription, profile.Hwid!).GetAwaiter().GetResult();
+                        var nodes=Catalog.Fetch(subscription, profile).GetAwaiter().GetResult();
                         catalog.Nodes.RemoveAll(n=>n.Group==subscription.Name);
                         catalog.Nodes.AddRange(nodes);
                         online+=nodes.Length;

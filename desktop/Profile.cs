@@ -23,11 +23,15 @@ public sealed record Profile(bool Enabled, string Server, string[] Apps, string[
     public string? EngineConfig { get; init; }
     public string? EngineConfigId { get; init; }
     public string? Hwid { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool OmitSubscriptionDeviceId { get; init; }
     public static string Folder => Path.Combine(OperatingSystem.IsMacOS() ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Library", "Application Support") : Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Tessera");
     public static string UserFile => Path.Combine(Folder,"profile.json");
     public static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
     [System.Text.Json.Serialization.JsonIgnore]
-    public string Revision => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(this with { ListedApps = null })));
+    public string Revision => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(this with {
+        ListedApps = null, OmitSubscriptionDeviceId = false
+    })));
     public static Profile Read(string path)
     {
         using var f = File.OpenRead(path);

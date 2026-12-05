@@ -39,8 +39,10 @@ public partial class MainWindow
         StatusGlyph.SetAnimation(ReduceMotion.IsChecked != true);
         MediaMode.IsChecked=saved.MediaThroughVpn;
         CliProxy.IsChecked=saved.CliProxy;
+        SendDeviceId.IsChecked = !saved.OmitSubscriptionDeviceId;
         MediaMode.IsCheckedChanged+=(_,_)=>UpdateDraft();
         CliProxy.IsCheckedChanged+=(_,_)=>UpdateDraft();
+        SendDeviceId.IsCheckedChanged += (_, _) => UpdateDraft();
         ReloadNodes();
         ReloadZapret();
         Wizard.IsVisible=!Installer.Registered && !File.Exists(Path.Combine(Profile.Folder,"wizard-complete"));
@@ -141,7 +143,7 @@ public partial class MainWindow
                 throw new FormatException("Для этой подписки нужен обычный HTTPS URL от провайдера или экспортированный конфиг Xray.");
             if(uri.Scheme is not ("https" or "http")) throw new FormatException("Для подписки нужна ссылка HTTP или HTTPS.");
             var sub=new Subscription(catalog.UniqueName(ConnectionName.Text?.Trim() is {Length:>0} n ? n : uri.Host),address);
-            var nodes=await Catalog.Fetch(sub, saved.Hwid ?? throw new FormatException("Не удалось открыть идентификатор устройства."));
+            var nodes=await Catalog.Fetch(sub, saved);
             catalog.Subscriptions.Add(sub);
             catalog.Nodes.AddRange(nodes);
             NodesStatus.Text=$"{nodes.Length} узлов добавлено.";
@@ -215,7 +217,7 @@ public partial class MainWindow
 
     private async void RefreshSubscriptions(object? sender,RoutedEventArgs e) => await WithNodes(async ()=>{
         if(NodeList.SelectedItem is not ConnectionRow {Subscription:{ } sub}) return;
-        var nodes=await Catalog.Fetch(sub, saved.Hwid ?? throw new FormatException("Не удалось открыть идентификатор устройства."));
+        var nodes=await Catalog.Fetch(sub, saved);
         catalog.Nodes.RemoveAll(n=>n.Group==sub.Name);
         catalog.Nodes.AddRange(nodes);
         catalog.Save();

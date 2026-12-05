@@ -242,6 +242,8 @@
 <CheckBox Name="Startup" Content="Открывать в трее при входе в Windows" Click="StartupClick"/>
 <CheckBox Name="MediaMode" Content="YouTube и Discord через VPN"/>
 <CheckBox Name="CliProxy" Content="Прокси для консольных приложений при включённом VPN"/>
+<CheckBox Name="SendDeviceId" Content="Отправлять идентификатор устройства (HWID) при загрузке подписок" IsChecked="True"/>
+<TextBlock Classes="detail" Text="Некоторые провайдеры требуют HWID для загрузки серверов."/>
 </StackPanel></Border>
 <Border Name="SettingsAppearancePage" IsVisible="False"><StackPanel Margin="0,12,0,0" Spacing="9">
 <TextBlock Text="Цвета и прозрачность" FontSize="18" FontWeight="SemiBold"/>

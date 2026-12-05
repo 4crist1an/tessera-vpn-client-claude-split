@@ -360,6 +360,7 @@ public partial class MainWindow : Window
         ProtectChat = ChatGuard.IsChecked == true,
         MediaThroughVpn = MediaMode.IsChecked == true,
         CliProxy = CliProxy.IsChecked == true,
+        OmitSubscriptionDeviceId = SendDeviceId.IsChecked == false,
         Engine = EnginePicker.SelectedIndex == 1 ? "xray" : "sing-box",
         EngineConfig = EnginePicker.SelectedIndex == 1 ? XrayConfigPath.Text?.Trim() : saved.EngineConfig
     };
@@ -367,6 +368,7 @@ public partial class MainWindow : Window
     private void UpdateDraft() {
         var draft = Draft();
         SaveButton.IsEnabled = profileLoadError is null && (draft.Engine != saved.Engine || draft.EngineConfig != saved.EngineConfig
+            || draft.OmitSubscriptionDeviceId != saved.OmitSubscriptionDeviceId
             || (draft.Engine == "xray" && xrayConfigNeedsImport)
             || draft.MediaThroughVpn != saved.MediaThroughVpn || draft.CliProxy != saved.CliProxy || draft.ProtectClaude != saved.ProtectClaude || draft.ProtectChat != saved.ProtectChat || !draft.Domains.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(saved.Domains)
             || !draft.Apps.SequenceEqual(saved.Apps, StringComparer.OrdinalIgnoreCase)
