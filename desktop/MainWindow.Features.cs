@@ -64,13 +64,18 @@ public partial class MainWindow
         NodeList.ItemsSource=connectionRows;
         NodeList.SelectedItem=selected?.Subscription is { } subSelected
             ? connectionRows.FirstOrDefault(row=>row.Subscription==subSelected)
-            : ServerRows.FirstOrDefault(row=>row.Node?.Address==(selected?.Node?.Address??saved.Server));
+            : selected?.Node is { XrayConfigPath: not null } previous
+                ? ServerRows.FirstOrDefault(row => row.Node?.Group == previous.Group && row.Node?.Name == previous.Name)
+                : saved.Engine == "xray" && selected?.Node is null
+                    ? ServerRows.FirstOrDefault(row => row.Node?.XrayConfigPath == saved.EngineConfig && row.Node?.XrayConfigPath is not null)
+                    : ServerRows.FirstOrDefault(row => row.Node?.XrayConfigPath is null && row.Node?.Address == (selected?.Node?.Address ?? saved.Server));
         ConnectionSelection(null,null);
     }
 
     private void ConnectionSelection(object? sender, SelectionChangedEventArgs? e) {
         var row=NodeList.SelectedItem as ConnectionRow;
         ChooseNode.IsVisible=row?.IsNode==true;
+        ChooseNode.Content=row?.Node?.XrayConfigPath is null ? "Выбрать сервер" : "Выбрать Xray";
         RemoveNode.IsVisible=row?.Node is { } node && catalog.Subscriptions.All(s=>s.Name!=node.Group);
         RefreshSub.IsVisible=RemoveSub.IsVisible=row?.Subscription!=null;
     }
@@ -203,7 +208,9 @@ public partial class MainWindow
         catalog.Nodes.AddRange(nodes);
         catalog.Save();
         ReloadNodes();
-        NodesStatus.Text=$"Подписка обновлена · {nodes.Length} узлов.";
+        NodesStatus.Text=nodes.Any(node => node.XrayConfigPath is not null)
+            ? $"Подписка обновлена · {nodes.Length} конфигов Xray. Выберите нужный узел."
+            : $"Подписка обновлена · {nodes.Length} узлов.";
     });
 
     private async void PingNode(object? sender,RoutedEventArgs e) => await WithNodes(async ()=>{

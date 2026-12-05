@@ -11,7 +11,7 @@ public sealed class ConnectionRow(string name, Node? node = null, Subscription? 
     public IReadOnlyList<ConnectionRow>? Children { get; } = children;
     public bool IsGroup => Children != null;
     public bool IsNode => Node != null;
-    public string Detail => Node is { } item ? new Uri(item.Address).Scheme.ToUpperInvariant()
+    public string Detail => Node is { } item ? item.XrayConfigPath is null ? new Uri(item.Address).Scheme.ToUpperInvariant() : "XRAY"
         : Children is { } rows ? $"{rows.Count}" : "";
 
     public event PropertyChangedEventHandler? PropertyChanged;

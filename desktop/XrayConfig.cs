@@ -16,20 +16,27 @@ internal static class XrayConfig
         using var document = JsonDocument.Parse(json, new JsonDocumentOptions {
             AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip
         });
-        if (document.RootElement.ValueKind == JsonValueKind.Object &&
-            document.RootElement.TryGetProperty("inbounds", out var inbounds) &&
+        return FindProxyPort(document.RootElement)
+            ?? throw new FormatException("Конфиг Xray должен содержать mixed или socks inbound на 127.0.0.1 с числовым портом.");
+    }
+
+    internal static int? FindProxyPort(JsonElement config)
+    {
+        if (config.ValueKind == JsonValueKind.Object &&
+            config.TryGetProperty("inbounds", out var inbounds) &&
             inbounds.ValueKind == JsonValueKind.Array) {
             foreach (var inbound in inbounds.EnumerateArray()) {
                 if (inbound.ValueKind != JsonValueKind.Object ||
-                    !inbound.TryGetProperty("protocol", out var protocol) || protocol.GetString() is not ("mixed" or "socks") ||
-                    !inbound.TryGetProperty("listen", out var ip) || ip.GetString() != "127.0.0.1" ||
+                    !inbound.TryGetProperty("protocol", out var protocol) || protocol.ValueKind != JsonValueKind.String ||
+                    protocol.GetString() is not ("mixed" or "socks") ||
+                    !inbound.TryGetProperty("listen", out var ip) || ip.ValueKind != JsonValueKind.String || ip.GetString() != "127.0.0.1" ||
                     !inbound.TryGetProperty("port", out var port) || port.ValueKind != JsonValueKind.Number ||
                     !port.TryGetInt32(out int value) || value is < 1 or > 65535)
                     continue;
                 return value;
             }
         }
-        throw new FormatException("Конфиг Xray должен содержать mixed или socks inbound на 127.0.0.1 с числовым портом.");
+        return null;
     }
 
     public static string Read(string path)

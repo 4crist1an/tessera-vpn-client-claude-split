@@ -17,7 +17,7 @@ internal static class Installer
     public static bool Packaged => File.Exists(SourceEngine);
     public static bool Registered => File.Exists(Path.Combine(Engine.Root, "profile-path.txt"));
 
-    private const string ServiceProtocol = "3";
+    private const string ServiceProtocol = "4";
     private static string ProtocolFile => Path.Combine(Engine.Root,"service-version.txt");
     public static bool RequiresServiceUpgrade => OperatingSystem.IsWindows() && Registered && Packaged && !CurrentService();
 
@@ -36,6 +36,7 @@ internal static class Installer
         var previous = installed+".previous";
         File.Copy(Exe,incoming,true);
         try {
+            InstallXrayFiles(Path.Combine(Engine.Root, "app"), required: false);
             if (service.Status != System.ServiceProcess.ServiceControllerStatus.Stopped) {
                 if (service.Status != System.ServiceProcess.ServiceControllerStatus.StopPending) service.Stop();
                 service.WaitForStatus(System.ServiceProcess.ServiceControllerStatus.Stopped,TimeSpan.FromSeconds(20));
