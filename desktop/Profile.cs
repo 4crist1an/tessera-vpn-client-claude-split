@@ -19,6 +19,10 @@ public sealed record Profile(bool Enabled, string Server, string[] Apps, string[
         ["claude.ai", "anthropic.com"]);
     public bool MediaThroughVpn { get; init; }
     public bool CliProxy { get; init; }
+    public string Engine { get; init; } = "sing-box";
+    public string? EngineConfig { get; init; }
+    public string? EngineConfigId { get; init; }
+    public string? Hwid { get; init; }
     public static string Folder => Path.Combine(OperatingSystem.IsMacOS() ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Library", "Application Support") : Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Tessera");
     public static string UserFile => Path.Combine(Folder,"profile.json");
     public static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
@@ -37,6 +41,13 @@ public sealed record Profile(bool Enabled, string Server, string[] Apps, string[
             throw new FormatException("Допускается до 256 приложений и 512 доменов.");
         if (string.IsNullOrWhiteSpace(Server) || Server.Length > 4096) throw new FormatException("Укажите сервер.");
         _ = Routing.Upstream(Server);
+        if (Engine is not ("sing-box" or "xray"))
+            throw new FormatException("Выберите sing-box или Xray.");
+        if (Engine == "xray" && (!OperatingSystem.IsWindows() || string.IsNullOrEmpty(EngineConfig)
+                || !Path.IsPathFullyQualified(EngineConfig) || !XrayConfig.ValidId(EngineConfigId)))
+            throw new FormatException("Выберите полный путь к конфигу Xray для Windows.");
+        if (Hwid is not null && !Regex.IsMatch(Hwid, "\\A[0-9a-fA-F]{32}\\z"))
+            throw new FormatException("Неверный идентификатор устройства.");
         foreach (var path in Apps.Concat(ListedApps ?? []))
             if (string.IsNullOrEmpty(path) || path.Length > 1024 || !Path.IsPathFullyQualified(path) ||
                 !(OperatingSystem.IsWindows() ? path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) :
@@ -72,6 +83,10 @@ public sealed record Profile(bool Enabled, string Server, string[] Apps, string[
             throw new FormatException("Введите домен без протокола, порта и пути.");
         return name;
     }
+
+    public Profile WithDeviceId() => Hwid is null
+        ? this with { Hwid = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant() }
+        : this;
 
     public static void Write(string path, string contents, bool privateFile = false)
     {

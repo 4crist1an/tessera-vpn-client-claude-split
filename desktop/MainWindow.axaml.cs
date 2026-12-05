@@ -16,6 +16,8 @@ public sealed record AppEntry(string Path)
 public partial class MainWindow : Window
 {
     private Profile saved = Profile.Initial;
+    private string? profileLoadError;
+    private bool xrayConfigNeedsImport;
     private string? pacRevision;
     private readonly ObservableCollection<AppEntry> apps = [];
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(2) };
@@ -23,12 +25,27 @@ public partial class MainWindow : Window
         InitializeComponent();
         try {
             if (File.Exists(Profile.UserFile)) saved = Profile.Read(Profile.UserFile);
-            else { var previous = Path.Combine(Path.GetDirectoryName(Profile.Folder)!,"ClaudeSplitDesktop","profile.json"); if (File.Exists(previous)) saved = Profile.Read(previous); SecretStore.Save(saved); }
-        } catch (Exception e) { Feedback.Text = "Ошибка чтения профиля: " + e.Message; }
+            else {
+                var previous = Path.Combine(Path.GetDirectoryName(Profile.Folder)!, "ClaudeSplitDesktop", "profile.json");
+                if (File.Exists(previous)) saved = Profile.Read(previous);
+            }
+            if (saved.Hwid is null) {
+                var updated = saved.WithDeviceId();
+                SecretStore.Save(updated);
+                saved = updated;
+            }
+        } catch (Exception e) { profileLoadError = "Ошибка чтения или открытия профиля: " + e.Message; }
         foreach (var app in saved.ListedApps ?? saved.Apps)
             apps.Add(new AppEntry(app) { Protect = saved.Apps.Contains(app, StringComparer.OrdinalIgnoreCase) });
         AppsList.ItemsSource = apps;
         ProtectionAppsList.ItemsSource = apps;
+        EngineOptions.IsVisible = OperatingSystem.IsWindows();
+        LoadEngineOptions();
+        EnginePicker.SelectionChanged += (_, _) => {
+            XrayConfigPanel.IsVisible = EnginePicker.SelectedIndex == 1;
+            UpdateDraft();
+        };
+        XrayConfigPath.TextChanged += (_, _) => UpdateDraft();
         LoadDomains();
         Refresh();
         ProtectionNote.Text = OperatingSystem.IsMacOS()
@@ -79,12 +96,13 @@ public partial class MainWindow : Window
         InstallButton.Content=upgrade ? "Обновить службу" : "Установить службу";
         InstallButton.IsVisible = upgrade || (Installer.Packaged && !Installer.Registered);
         Toggle.IsVisible = !InstallButton.IsVisible;
+        Toggle.IsEnabled = profileLoadError is null;
         HealthDot.Fill = Avalonia.Media.Brush.Parse("#FF5C5C");
         ConnectionTitle.Text = "Состояние неизвестно";
         var server = new Uri(saved.Server);
-        Endpoint.Text = $"{server.Scheme.ToUpperInvariant()}   ·   {server.Host}:{server.Port}";
+        Endpoint.Text = saved.Engine == "xray" ? "XRAY" : $"{server.Scheme.ToUpperInvariant()}   ·   {server.Host}:{server.Port}";
         var selectedName=catalog.Nodes.FirstOrDefault(node=>node.Address==saved.Server)?.Name;
-        if(!string.IsNullOrWhiteSpace(selectedName)) Endpoint.Text = $"{selectedName}  ·  {Endpoint.Text}";
+        if(saved.Engine != "xray" && !string.IsNullOrWhiteSpace(selectedName)) Endpoint.Text = $"{selectedName}  ·  {Endpoint.Text}";
         LocalProxy.Text="";
         ConfigureTelegram.IsEnabled=CopyAppProxy.IsEnabled=false;
         Toggle.Content = saved.Enabled ? "Выключить VPN" : "Включить VPN";
@@ -100,7 +118,7 @@ public partial class MainWindow : Window
             var status = JsonSerializer.Deserialize<EngineStatus>(File.ReadAllText(Engine.StatusFile));
             if (status == null || DateTimeOffset.UtcNow - status.Time > TimeSpan.FromSeconds(12))
                 State.Text = "Нет связи со службой · защита не подтверждена";
-            else if (status.Revision is null) State.Text = status.Message;
+            else if (status.Revision is null) State.Text = StatusDetail(status);
             else if (status.Revision != saved.Revision) {
                 ConnectionTitle.Text = "Применение правил";
                 State.Text = "Служба загружает сохранённый профиль";
@@ -113,10 +131,30 @@ public partial class MainWindow : Window
                 ConnectionTitle.Text = !saved.Enabled ? "VPN выключен" : status.UpstreamHealthy == true ? "VPN подключён"
                     : status.UpstreamHealthy == false ? "Ошибка подключения к серверу" : "Работа сервера не подтверждена";
                 if(saved.Enabled) { localProxyPort=status.ProxyPort; LocalProxy.Text=$"SOCKS5 / HTTP · 127.0.0.1:{localProxyPort}"; ConfigureTelegram.IsEnabled=CopyAppProxy.IsEnabled=true; }
-                State.Text = status.Message;
+                State.Text = saved.Enabled ? StatusDetail(status) : status.Message;
             }
         } catch (IOException) { State.Text = "Служба недоступна · защита не подтверждена"; }
           catch (Exception) { State.Text = "Не удалось прочитать состояние службы"; }
+    }
+
+    private static string StatusDetail(EngineStatus status) => status.Engine is null ? status.Message
+        : $"{status.Message}\nдвижок: {status.Engine} · сервер: {status.Server ?? "—"} · проверка: {status.Probe} · ошибка: {status.Error ?? "—"}";
+
+    private void LoadEngineOptions() {
+        EnginePicker.SelectedIndex = saved.Engine == "xray" ? 1 : 0;
+        XrayConfigPanel.IsVisible = EnginePicker.SelectedIndex == 1;
+        XrayConfigPath.Text = saved.EngineConfig;
+    }
+
+    private async void PickXrayConfig(object? sender, RoutedEventArgs args) {
+        var files = await StorageProvider.OpenFilePickerAsync(new() {
+            Title = "Выберите конфиг Xray", AllowMultiple = false,
+            FileTypeFilter = [new("Конфигурация Xray") { Patterns = ["*.json"] }]
+        });
+        if (files.FirstOrDefault()?.TryGetLocalPath() is not string path) return;
+        xrayConfigNeedsImport = true;
+        XrayConfigPath.Text = path;
+        UpdateDraft();
     }
     private int localProxyPort;
     private async void CopyAppProxyAddress(object? sender, RoutedEventArgs e) {
@@ -243,17 +281,30 @@ public partial class MainWindow : Window
         } catch (Exception e) { GuardResult.Text=e.Message; }
     }
 
-    private Profile Draft() => new(saved.Enabled, saved.Server,
-        apps.Where(a => a.Protect).Select(a => a.Path).ToArray(), (DomainBox.Text ?? "").Split(
-        ['\n','\r',',',';'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Concat(Presets().Where(p => p.Box.IsChecked == true).SelectMany(p => p.Domains)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray()) { ListedApps = apps.Select(a => a.Path).ToArray(), ProtectClaude = ClaudeGuard.IsChecked == true, ProtectChat = ChatGuard.IsChecked == true, MediaThroughVpn = MediaMode.IsChecked == true, CliProxy = CliProxy.IsChecked == true };
+    private Profile Draft() => saved with {
+        Apps = apps.Where(app => app.Protect).Select(app => app.Path).ToArray(),
+        Domains = (DomainBox.Text ?? "").Split(['\n','\r',',',';'],
+                StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Concat(Presets().Where(preset => preset.Box.IsChecked == true).SelectMany(preset => preset.Domains))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
+        ListedApps = apps.Select(app => app.Path).ToArray(),
+        ProtectClaude = ClaudeGuard.IsChecked == true,
+        ProtectChat = ChatGuard.IsChecked == true,
+        MediaThroughVpn = MediaMode.IsChecked == true,
+        CliProxy = CliProxy.IsChecked == true,
+        Engine = EnginePicker.SelectedIndex == 1 ? "xray" : "sing-box",
+        EngineConfig = EnginePicker.SelectedIndex == 1 ? XrayConfigPath.Text?.Trim() : saved.EngineConfig
+    };
 
     private void UpdateDraft() {
         var draft = Draft();
-        SaveButton.IsEnabled = draft.MediaThroughVpn != saved.MediaThroughVpn || draft.CliProxy != saved.CliProxy || draft.ProtectClaude != saved.ProtectClaude || draft.ProtectChat != saved.ProtectChat || draft.Server != saved.Server || !draft.Domains.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(saved.Domains)
+        SaveButton.IsEnabled = profileLoadError is null && (draft.Engine != saved.Engine || draft.EngineConfig != saved.EngineConfig
+            || (draft.Engine == "xray" && xrayConfigNeedsImport)
+            || draft.MediaThroughVpn != saved.MediaThroughVpn || draft.CliProxy != saved.CliProxy || draft.ProtectClaude != saved.ProtectClaude || draft.ProtectChat != saved.ProtectChat || !draft.Domains.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(saved.Domains)
             || !draft.Apps.SequenceEqual(saved.Apps, StringComparer.OrdinalIgnoreCase)
-            || !draft.ListedApps!.SequenceEqual(saved.ListedApps ?? saved.Apps, StringComparer.OrdinalIgnoreCase);
+            || !draft.ListedApps!.SequenceEqual(saved.ListedApps ?? saved.Apps, StringComparer.OrdinalIgnoreCase));
         Feedback.Classes.Set("pending",SaveButton.IsEnabled);
-        Feedback.Text = SaveButton.IsEnabled ? "●  Есть несохранённые изменения" : "Все изменения сохранены";
+        Feedback.Text = profileLoadError ?? (SaveButton.IsEnabled ? "●  Есть несохранённые изменения" : "Все изменения сохранены");
     }
 
     private void UpdatePreview() {
@@ -274,9 +325,37 @@ public partial class MainWindow : Window
         }
     }
 
-    private void SaveClick(object? sender, RoutedEventArgs args) => Save(Draft(), true);
+    private async void SaveClick(object? sender, RoutedEventArgs args) {
+        try {
+            var candidate = Draft();
+            if (candidate.Engine == "xray" && (xrayConfigNeedsImport || candidate.EngineConfig != saved.EngineConfig
+                    || candidate.EngineConfigId is null)) {
+                SaveButton.IsEnabled = false;
+                candidate = await InstallXrayConfig(candidate);
+            }
+            Save(candidate, true);
+        } catch (Exception e) {
+            UpdateDraft();
+            Feedback.Text = e.Message;
+        }
+    }
+
+    private async Task<Profile> InstallXrayConfig(Profile candidate) {
+        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Xray доступен в Windows.");
+        if (!Installer.Registered || Installer.RequiresServiceUpgrade)
+            throw new IOException("Сначала установите или обновите службу Tessera.");
+        if (candidate.EngineConfig is not { Length: > 0 } path || !Path.IsPathFullyQualified(path))
+            throw new FormatException("Выберите полный путь к конфигу Xray.");
+        var json = XrayConfig.Read(path);
+        _ = XrayConfig.ProxyPort(json);
+        var updated = (candidate with { EngineConfigId = XrayConfig.Id(json) }).Validate();
+        await Installer.ImportXrayAsync(path, updated.EngineConfigId!);
+        xrayConfigNeedsImport = false;
+        return updated;
+    }
     private void ToggleClick(object? sender, RoutedEventArgs args) => Save(saved with { Enabled = !saved.Enabled }, false);
     private void Save(Profile candidate, bool normalizeEditor) {
+        if (profileLoadError is not null) { Feedback.Text = profileLoadError; return; }
         try {
             var updated = candidate.Validate();
             SecretStore.Save(updated);

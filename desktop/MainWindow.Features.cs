@@ -122,9 +122,11 @@ public partial class MainWindow
         var address=ConnectionInput.Text?.Trim()??"";
         if(!Uri.TryCreate(address,UriKind.Absolute,out var uri)) throw new FormatException("Введите полную ссылку.");
         if(ConnectionType.SelectedIndex==0) {
+            if (uri.Scheme == "happ" || Uri.UnescapeDataString(address).Contains("happ://crypt", StringComparison.OrdinalIgnoreCase))
+                throw new FormatException("Для этой подписки нужен обычный HTTPS URL от провайдера или экспортированный конфиг Xray.");
             if(uri.Scheme is not ("https" or "http")) throw new FormatException("Для подписки нужна ссылка HTTP или HTTPS.");
             var sub=new Subscription(catalog.UniqueName(ConnectionName.Text?.Trim() is {Length:>0} n ? n : uri.Host),address);
-            var nodes=await Catalog.Fetch(sub);
+            var nodes=await Catalog.Fetch(sub, saved.Hwid ?? throw new FormatException("Не удалось открыть идентификатор устройства."));
             catalog.Subscriptions.Add(sub);
             catalog.Nodes.AddRange(nodes);
             NodesStatus.Text=$"{nodes.Length} узлов добавлено.";
@@ -139,11 +141,17 @@ public partial class MainWindow
         ConnectionName.Text="";
         ReloadNodes();
     });
-    private void UseNode(object? sender,RoutedEventArgs e) {
-        if(NodeList.SelectedItem is not ConnectionRow {Node:{ } node}) return;
-        Save(saved with {Server=node.Address},false);
-        if(saved.Server==node.Address) NodesStatus.Text=$"Выбран {node.Name}.";
-    }
+    private async void UseNode(object? sender,RoutedEventArgs e) => await WithNodes(async () => {
+        if (NodeList.SelectedItem is not ConnectionRow { Node: { } node } || profileLoadError is not null) return;
+        var candidate = node.XrayConfigPath is null
+            ? saved with { Engine = "sing-box", Server = node.Address }
+            : await InstallXrayConfig(saved with { Engine = "xray", EngineConfig = node.XrayConfigPath });
+        Save(candidate, false);
+        LoadEngineOptions();
+        if (saved.Engine == candidate.Engine && saved.Server == candidate.Server &&
+                saved.EngineConfigId == candidate.EngineConfigId)
+            NodesStatus.Text = $"Выбран {node.Name}.";
+    });
 
     private async void DeleteConnection(object? sender, RoutedEventArgs e) => await WithNodes(async () => {
         if (NodeList.SelectedItem is not ConnectionRow { Node: { } node } ||
@@ -190,7 +198,7 @@ public partial class MainWindow
 
     private async void RefreshSubscriptions(object? sender,RoutedEventArgs e) => await WithNodes(async ()=>{
         if(NodeList.SelectedItem is not ConnectionRow {Subscription:{ } sub}) return;
-        var nodes=await Catalog.Fetch(sub);
+        var nodes=await Catalog.Fetch(sub, saved.Hwid ?? throw new FormatException("Не удалось открыть идентификатор устройства."));
         catalog.Nodes.RemoveAll(n=>n.Group==sub.Name);
         catalog.Nodes.AddRange(nodes);
         catalog.Save();
@@ -199,7 +207,7 @@ public partial class MainWindow
     });
 
     private async void PingNode(object? sender,RoutedEventArgs e) => await WithNodes(async ()=>{
-        var rows=ServerRows.ToArray();
+        var rows=ServerRows.Where(row => row.Node?.XrayConfigPath is null).ToArray();
         if(rows.Length==0) { NodesStatus.Text="Добавь сервер, чтобы проверить задержку."; return; }
         PingAllButton.IsEnabled=false;
         try {
@@ -283,7 +291,7 @@ public partial class MainWindow
         Add("versions.txt",$"{Environment.OSVersion}\n.NET {Environment.Version}\nsing-box 1.12.12\nFlowseal "+
             (File.Exists(Path.Combine(ZapretRelease.Root,"release.txt"))?File.ReadAllText(Path.Combine(ZapretRelease.Root,"release.txt")):"—"));
         Add("profile.json",JsonSerializer.Serialize(new {saved.Enabled,saved.ProtectClaude,saved.ProtectChat,
-            saved.MediaThroughVpn,saved.CliProxy,Domains=saved.Domains.Length,Apps=saved.Apps.Length},Profile.Json));
+            saved.MediaThroughVpn,saved.CliProxy,saved.Engine,Domains=saved.Domains.Length,Apps=saved.Apps.Length},Profile.Json));
         Add("status.txt",State.Text+"\n"+GuardResult.Text+"\n"+ZapStatus.Text);
         Feedback.Text="Диагностика сохранена.";
     }

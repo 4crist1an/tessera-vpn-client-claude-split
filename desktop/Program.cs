@@ -16,12 +16,15 @@ internal static class Program
         if (args is ["--import-manta"]) {
             try {
                 var catalog=Catalog.Load();
+                var previous = File.Exists(Profile.UserFile) ? Profile.Read(Profile.UserFile) : Profile.Initial;
+                var profile = previous.WithDeviceId();
+                if (previous.Hwid is null) SecretStore.Save(profile);
                 int subscriptions=catalog.ImportManta();
                 int cached=Migration.ImportCached(catalog).GetAwaiter().GetResult();
                 int online=0;
                 foreach (var subscription in catalog.Subscriptions.ToArray()) {
                     try {
-                        var nodes=Catalog.Fetch(subscription).GetAwaiter().GetResult();
+                        var nodes=Catalog.Fetch(subscription, profile.Hwid!).GetAwaiter().GetResult();
                         catalog.Nodes.RemoveAll(n=>n.Group==subscription.Name);
                         catalog.Nodes.AddRange(nodes);
                         online+=nodes.Length;
@@ -39,12 +42,17 @@ internal static class Program
         } else if (args is ["--stop-flowseal",var root] && OperatingSystem.IsWindows()) {
             try { ZapretRelease.Stop(root); } catch(Exception) { Environment.ExitCode=1; }
         } else if (args is ["--check-pac",var inputPac,var outputPac]) {
-            Profile.Write(outputPac,PacServer.Script(Profile.Read(inputPac)),true);
+            var profile = Profile.Read(inputPac);
+            int port = profile.Engine == "xray" ? XrayConfig.ProxyPort(XrayConfig.Read(profile.EngineConfig!)) : 10809;
+            Profile.Write(outputPac, PacServer.Script(profile, port), true);
         } else if (args is ["--uninstall"] && OperatingSystem.IsWindows()) {
             try { Removal.Elevated(); } catch (Exception) { Environment.ExitCode = 1; }
         } else if (args is ["--install-service", var profile]) {
             try { Installer.InstallService(profile).GetAwaiter().GetResult(); }
             catch (Exception e) { Console.Error.WriteLine(e.Message); Environment.ExitCode = 1; }
+        } else if (args is ["--import-xray", var configPath, var configId] && OperatingSystem.IsWindows()) {
+            try { Installer.ImportXray(configPath, configId); }
+            catch(Exception e) { Console.Error.WriteLine(e.Message); Environment.ExitCode=1; }
         } else if (args is ["--upgrade-service"] && OperatingSystem.IsWindows()) {
             try { Installer.UpgradeService(); } catch (Exception) { Environment.ExitCode=1; }
         } else if (args is ["--service"]) {

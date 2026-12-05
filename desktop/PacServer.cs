@@ -24,7 +24,7 @@ internal static class PacServer
           return "DIRECT";
         }
         """.Replace("DOMAINS",JsonSerializer.Serialize(Domains(p))).Replace("PROXY_PORT",proxy.ToString(System.Globalization.CultureInfo.InvariantCulture));
-    public static async Task Serve(Func<Profile> read,int pacPort,int proxyPort,CancellationToken token) {
+    public static async Task Serve(Func<Profile> read,int pacPort,Func<int> proxyPort,CancellationToken token) {
         using var listener = new TcpListener(IPAddress.Loopback,pacPort);
         listener.Start(16);
         while (!token.IsCancellationRequested) {
@@ -32,7 +32,7 @@ internal static class PacServer
             _ = Reply(client,read,proxyPort,token);
         }
     }
-    static async Task Reply(TcpClient client, Func<Profile> read,int proxyPort,CancellationToken token) {
+    static async Task Reply(TcpClient client, Func<Profile> read,Func<int> proxyPort,CancellationToken token) {
         using (client)
         using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(token)) {
             timeout.CancelAfter(TimeSpan.FromSeconds(3));
@@ -48,7 +48,7 @@ internal static class PacServer
                 var request=Encoding.ASCII.GetString(buffer,0,used).Split(' ',3);
                 if(request.Length!=3||request[0]!="GET") return;
                 bool id=request[1]=="/id";
-                var body=Encoding.UTF8.GetBytes(id ? Engine.Root : Script(read(),proxyPort));
+                var body=Encoding.UTF8.GetBytes(id ? Engine.Root : Script(read(),proxyPort()));
                 var header=Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Type: {(id ? "text/plain" : "application/x-ns-proxy-autoconfig")}\r\nContent-Length: {body.Length}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n");
                 await stream.WriteAsync(header,timeout.Token);
                 await stream.WriteAsync(body,timeout.Token);

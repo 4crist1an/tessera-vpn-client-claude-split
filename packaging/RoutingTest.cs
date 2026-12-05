@@ -76,4 +76,54 @@ internal static class RoutingTest
             Console.WriteLine("PASS: mixed configuration, PAC direct and proxy, IDN, fail-closed PAC, SOCKS5 handshake.");
         } finally { dir.Delete(true); }
     }
+
+    public static async Task RunXray(string desktop, string engine)
+    {
+        using var origin = Listen();
+        int port;
+        using (var reserved = Listen()) port = Port(reserved);
+        var dir = Directory.CreateTempSubdirectory();
+        try {
+            string config = Path.Combine(dir.FullName, "xray.json");
+            string profile = Path.Combine(dir.FullName, "profile.json");
+            string pac = Path.Combine(dir.FullName, "proxy.pac");
+            var json = JsonSerializer.Serialize(new {
+                inbounds = new[] { new { tag = "mixed", protocol = "mixed", listen = "127.0.0.1", port } },
+                outbounds = new[] { new { tag = "test", protocol = "freedom" } }
+            });
+            File.WriteAllText(config, json);
+            File.WriteAllText(profile, JsonSerializer.Serialize(new {
+                Enabled = true, Server = "socks5://127.0.0.1:10808", Apps = Array.Empty<string>(),
+                Domains = new[] { "selected.test" }, Engine = "xray", EngineConfig = config,
+                EngineConfigId = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(json)))
+            }));
+            await Check(desktop, "--check-pac", profile, pac);
+            if (!File.ReadAllText(pac).Contains($"PROXY 127.0.0.1:{port}"))
+                throw new IOException("PAC не использует порт из конфига Xray.");
+            await Check(engine, "run", "-test", "-config", config);
+
+            using var child = Start(engine, "run", "-config", config);
+            try {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                using var client = new TcpClient();
+                while (true) {
+                    try { await client.ConnectAsync(IPAddress.Loopback, port, timeout.Token); break; }
+                    catch (SocketException) { await Task.Delay(50, timeout.Token); }
+                }
+                string host = $"127.0.0.1:{Port(origin)}";
+                await client.GetStream().WriteAsync(Encoding.ASCII.GetBytes(
+                    $"GET http://{host}/generate_204 HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"), timeout.Token);
+                using var connection = await origin.AcceptTcpClientAsync(timeout.Token);
+                using var reader = new StreamReader(connection.GetStream(), leaveOpen: true);
+                while (await reader.ReadLineAsync(timeout.Token) is { Length: > 0 }) { }
+                await connection.GetStream().WriteAsync("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n"u8.ToArray(), timeout.Token);
+                using var response = new StreamReader(client.GetStream());
+                if (await response.ReadLineAsync(timeout.Token) is not { } status || !status.Contains(" 204 "))
+                    throw new IOException("Прокси Xray не вернул HTTP 204.");
+            } finally {
+                if (!child.HasExited) { child.Kill(); await child.WaitForExitAsync(); }
+            }
+            Console.WriteLine("PASS: Xray mixed inbound, PAC port, HTTP 204.");
+        } finally { dir.Delete(true); }
+    }
 }

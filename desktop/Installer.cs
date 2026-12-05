@@ -17,7 +17,7 @@ internal static class Installer
     public static bool Packaged => File.Exists(SourceEngine);
     public static bool Registered => File.Exists(Path.Combine(Engine.Root, "profile-path.txt"));
 
-    private const string ServiceProtocol = "2";
+    private const string ServiceProtocol = "3";
     private static string ProtocolFile => Path.Combine(Engine.Root,"service-version.txt");
     public static bool RequiresServiceUpgrade => OperatingSystem.IsWindows() && Registered && Packaged && !CurrentService();
 
@@ -84,6 +84,49 @@ internal static class Installer
     }
 
     [SupportedOSPlatform("windows")]
+    internal static Task ImportXrayAsync(string configPath, string configId) => Run(new ProcessStartInfo(Exe) {
+        UseShellExecute = true, Verb = "runas", ArgumentList = { "--import-xray", configPath, configId }
+    });
+
+    [SupportedOSPlatform("windows")]
+    internal static void ImportXray(string configPath, string configId)
+    {
+        if (!Registered || !Path.IsPathFullyQualified(configPath))
+            throw new IOException("Сначала установите службу и выберите конфиг Xray.");
+        var json = XrayConfig.Read(configPath);
+        _ = XrayConfig.ProxyPort(json);
+        if (XrayConfig.Id(json) != configId) throw new IOException("Конфиг изменился перед импортом.");
+        InstallXrayFiles(Path.Combine(Engine.Root, "app"), required: true);
+        Profile.Write(XrayConfig.Installed(configId), json, privateFile: true);
+    }
+
+    private static void InstallXrayFiles(string destination, bool required)
+    {
+        if (!File.Exists(Path.Combine(AppContext.BaseDirectory, "xray.exe"))) {
+            if (required) throw new IOException("Откройте полную сборку Tessera с Xray.");
+            return;
+        }
+        (string Name, string Sha256)[] files = [
+            ("xray.exe", XrayConfig.BinaryHash),
+            ("geoip.dat", "283119B5C7679D3CC9A750E1B6DA693ECFD42E5D5036B57F0C2D0505F76E36F4"),
+            ("geosite.dat", "DAAAE9760AB5E687845817967257A6E9883D42AC9C09F4B774A32BD5CB39B4D7")
+        ];
+        foreach (var (name, sha256) in files) {
+            string target = Path.Combine(destination, name);
+            if (File.Exists(target)) {
+                using var installed = File.OpenRead(target);
+                if (Convert.ToHexString(SHA256.HashData(installed)) == sha256) continue;
+            }
+            using var source = File.OpenRead(Path.Combine(AppContext.BaseDirectory, name));
+            if (Convert.ToHexString(SHA256.HashData(source)) != sha256)
+                throw new IOException($"Файл {name} отличается от сборки.");
+            source.Position = 0;
+            using var output = File.Create(target);
+            source.CopyTo(output);
+        }
+    }
+
+    [SupportedOSPlatform("windows")]
     static void RegisterWindowsUser()
     {
         var installed = Path.Combine(Engine.Root, "app", "Tessera.exe");
@@ -130,6 +173,7 @@ internal static class Installer
             if (OperatingSystem.IsWindows()) {
                 Directory.CreateDirectory(Path.Combine(stage, "app"));
                 File.Copy(Exe, Path.Combine(stage, "app", "Tessera.exe")); File.Copy(SourceEngine,Path.Combine(stage,"app","sing-box.exe"));
+                InstallXrayFiles(Path.Combine(stage, "app"), required: false);
                 await Run(Path.Combine(Environment.SystemDirectory, "icacls.exe"), Path.Combine(stage,"private"),
                     "/inheritance:r", "/grant:r", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F");
             } else if (OperatingSystem.IsMacOS()) {

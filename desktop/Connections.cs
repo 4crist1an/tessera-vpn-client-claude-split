@@ -5,7 +5,7 @@ using System.Text.Json;
 
 namespace ClaudeSplit;
 
-public sealed record Node(string Name,string Address,string Group) {
+public sealed record Node(string Name,string Address,string Group, string? XrayConfigPath = null) {
     public string Label => $"{Group}  ·  {Name}";
 }
 public sealed record Subscription(string Name,string Url);
@@ -33,13 +33,18 @@ internal sealed record Catalog(List<Subscription> Subscriptions,List<Node> Nodes
         System.Text.RegularExpressions.Regex.IsMatch(name,
             @"(?i)\b(t\.me/|shuka\.site|перейдите|приложение\s+скоро|используйте\s+бота|не\s+поддерживается|ссылка\s+на\s+бота)");
 
-    public static async Task<Node[]> Fetch(Subscription sub) {
+    public static async Task<Node[]> Fetch(Subscription sub, string hwid) {
         using var web=new HttpClient { Timeout=TimeSpan.FromSeconds(25) };
-        web.DefaultRequestHeaders.UserAgent.ParseAdd("v2rayN/6.31");
+        web.DefaultRequestHeaders.UserAgent.ParseAdd("Happ/4.6.0");
+        web.DefaultRequestHeaders.Add("X-HWID", hwid);
         web.MaxResponseContentBufferSize=2*1024*1024;
         using var response=await web.GetAsync(sub.Url);
-        if(!response.IsSuccessStatusCode) throw new IOException($"Сервер подписки вернул HTTP {(int)response.StatusCode}.");
+        if(!response.IsSuccessStatusCode) throw new FormatException($"Сервер подписки вернул HTTP {(int)response.StatusCode}.");
         var payload=(await response.Content.ReadAsStringAsync()).Trim();
+        if (payload.StartsWith('{')) {
+            int port = XrayConfig.ProxyPort(payload);
+            return [new Node(sub.Name, $"http://127.0.0.1:{port}", sub.Name, XrayConfig.SaveSubscription(payload))];
+        }
         if(!payload.Contains("://")) {
             payload=string.Concat(payload.Where(c=>!char.IsWhiteSpace(c))).Replace('-','+').Replace('_','/');
             try { payload=Encoding.UTF8.GetString(Convert.FromBase64String(payload.PadRight((payload.Length+3)/4*4,'='))); }

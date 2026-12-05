@@ -228,6 +228,16 @@
  </StackPanel>
  <Grid>
 <Border Name="SettingsNetworkPage"><StackPanel Margin="0,12,0,0" Spacing="9">
+<StackPanel Name="EngineOptions" Spacing="8">
+  <TextBlock Text="Движок подключения" FontWeight="SemiBold"/>
+  <ComboBox Name="EnginePicker" Classes="editor" SelectedIndex="0">
+    <ComboBoxItem Content="sing-box"/><ComboBoxItem Content="Внешний конфиг Xray"/>
+  </ComboBox>
+  <Grid Name="XrayConfigPanel" ColumnDefinitions="*,Auto" ColumnSpacing="8" IsVisible="False">
+    <TextBox Name="XrayConfigPath" Watermark="Путь к конфигу Xray (.json)"/>
+    <Button Grid.Column="1" Content="Выбрать файл…" Click="PickXrayConfig"/>
+  </Grid>
+</StackPanel>
 <CheckBox Name="Startup" Content="Открывать в трее при входе в Windows" Click="StartupClick"/>
 <CheckBox Name="MediaMode" Content="YouTube и Discord через VPN"/>
 <CheckBox Name="CliProxy" Content="Прокси для консольных приложений при включённом VPN"/>
