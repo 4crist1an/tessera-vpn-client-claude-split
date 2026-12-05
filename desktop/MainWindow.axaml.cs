@@ -24,6 +24,8 @@ public partial class MainWindow : Window
     private string? profileLoadError;
     private bool xrayConfigNeedsImport;
     private string? pacRevision;
+    private Guid pacRefreshToken = Guid.NewGuid();
+    private bool proxyWasHealthy;
     private readonly ObservableCollection<AppEntry> apps = [];
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(2) };
     public MainWindow() {
@@ -114,12 +116,17 @@ public partial class MainWindow : Window
             try { PacServer.Apply(saved,false); pacRevision=saved.Revision; } catch (UnauthorizedAccessException) { }
         }
         if (InstallButton.IsVisible) {
+            proxyWasHealthy = false;
             ShowConnection(upgrade ? "Доступно обновление службы" : "Требуется установка службы",
                 ConnectionGlyph.Phase.Off, "Windows запросит подтверждение.");
             return;
         }
         try {
             var status = JsonSerializer.Deserialize<EngineStatus>(File.ReadAllText(Engine.StatusFile));
+            bool proxyHealthy = saved.Enabled && status is { UpstreamHealthy: true } &&
+                status.Revision == saved.Revision && DateTimeOffset.UtcNow - status.Time <= TimeSpan.FromSeconds(12);
+            if (proxyHealthy && !proxyWasHealthy) pacRefreshToken = Guid.NewGuid();
+            proxyWasHealthy = proxyHealthy;
             if (status == null || DateTimeOffset.UtcNow - status.Time > TimeSpan.FromSeconds(12)) {
                 ShowConnection("Служба недоступна", ConnectionGlyph.Phase.Error, "Нет связи со службой · защита не подтверждена");
             } else if (status.Revision is null) {
@@ -130,9 +137,9 @@ public partial class MainWindow : Window
             else if (status.Revision != saved.Revision) {
                 ShowConnection("Применяем правила…", ConnectionGlyph.Phase.Waiting, "Служба загружает сохранённый профиль.");
             } else {
-                var pacKey=$"{saved.Revision}/{status.PacPort}/{status.ProxyPort}";
+                var pacKey=$"{saved.Revision}/{status.PacPort}/{status.ProxyPort}/{pacRefreshToken:N}";
                 if (OperatingSystem.IsWindows() && saved.Enabled && pacRevision!=pacKey) {
-                    PacServer.Apply(saved,true,status.PacPort,status.ProxyPort); pacRevision=pacKey;
+                    PacServer.Apply(saved,true,status.PacPort,status.ProxyPort,pacRefreshToken); pacRevision=pacKey;
                 }
                 if (saved.Enabled) {
                     localProxyPort = status.ProxyPort;
@@ -150,6 +157,7 @@ public partial class MainWindow : Window
                 ShowConnection(title, phase, detail);
             }
         } catch (Exception ex) {
+            proxyWasHealthy = false;
             ShowConnection("Служба недоступна", ConnectionGlyph.Phase.Error, ex.Message);
         }
     }

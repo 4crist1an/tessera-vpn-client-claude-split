@@ -56,13 +56,13 @@ internal static class PacServer
         }
     }
     [SupportedOSPlatform("windows")]
-    public static void Apply(Profile profile,bool ready,int pacPort=18080,int proxyPort=10809) {
+    public static void Apply(Profile profile,bool ready,int pacPort=18080,int proxyPort=10809,Guid? refreshToken=null) {
         using var key=Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Internet Settings");
         var current=key.GetValue("AutoConfigURL") as string;
         bool ours=new[]{18080,18081}.Any(p=>current?.StartsWith($"http://127.0.0.1:{p}/proxy.pac?v=tessera-",StringComparison.Ordinal)==true);
         var backup=Path.Combine(Profile.Folder,"previous-pac.txt");
         if(ready&&profile.Enabled) {
-            var desired=$"http://127.0.0.1:{pacPort}/proxy.pac?v=tessera-"+profile.Revision[..16];
+            var desired = RegistrationUrl(profile, pacPort, refreshToken);
             if(current!=desired) {
                 if(!ours && current!=null) Profile.Write(backup,current,true);
                 key.SetValue("AutoConfigURL",desired);
@@ -86,9 +86,15 @@ internal static class PacServer
             }
         }
     }
+    internal static string RegistrationUrl(Profile profile, int pacPort, Guid? refreshToken) {
+        string url = $"http://127.0.0.1:{pacPort}/proxy.pac?v=tessera-{profile.Revision[..16]}";
+        return refreshToken is Guid token ? $"{url}&session={token:N}" : url;
+    }
     static void Notify() {
+        const int internetOptionProxySettingsChanged = 95;
         InternetSetOption(IntPtr.Zero,39,IntPtr.Zero,0);
         InternetSetOption(IntPtr.Zero,37,IntPtr.Zero,0);
+        InternetSetOption(IntPtr.Zero,internetOptionProxySettingsChanged,IntPtr.Zero,0);
     }
     [DllImport("wininet.dll")] static extern bool InternetSetOption(IntPtr handle,int option,IntPtr buffer,int size);
 }
