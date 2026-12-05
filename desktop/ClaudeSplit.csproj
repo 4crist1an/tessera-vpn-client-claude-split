@@ -6,7 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>Tessera</AssemblyName>
-    <Version>0.9.0-beta.1</Version>
+    <Version>0.9.0-beta.2</Version>
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="../packaging/service.plist" LogicalName="service.plist" />
