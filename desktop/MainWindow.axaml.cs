@@ -2,9 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
-using Avalonia.Threading;
 using System.Collections.ObjectModel;
-using System.Text.Json;
 
 namespace ClaudeSplit;
 
@@ -16,32 +14,18 @@ public sealed record AppEntry(string Path)
 
 public partial class MainWindow : Window
 {
-    private Profile saved = Profile.Initial;
-    private string connectionDiagnostic = "";
-    private readonly Queue<string> connectionLog = new();
+    private readonly ConnectionRuntime runtime;
+    private Profile saved => runtime.Saved;
+    private string? profileLoadError => runtime.ProfileError;
     private TextBox? openLog;
-    private readonly UserXray userXray = new();
-    private string? profileLoadError;
     private bool xrayConfigNeedsImport;
-    private string? pacRevision;
-    private Guid pacRefreshToken = Guid.NewGuid();
-    private bool proxyWasHealthy;
     private readonly ObservableCollection<AppEntry> apps = [];
-    private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(2) };
-    public MainWindow() {
+    public MainWindow() : this((Avalonia.Application.Current as App)?.Runtime
+        ?? throw new InvalidOperationException("Сначала запусти Tessera.")) { }
+
+    internal MainWindow(ConnectionRuntime runtime) {
+        this.runtime = runtime;
         InitializeComponent();
-        try {
-            if (File.Exists(Profile.UserFile)) saved = Profile.Read(Profile.UserFile);
-            else {
-                var previous = Path.Combine(Path.GetDirectoryName(Profile.Folder)!, "ClaudeSplitDesktop", "profile.json");
-                if (File.Exists(previous)) saved = Profile.Read(previous);
-            }
-            var updated = saved.WithDeviceId().UpdateChatGptPreset();
-            if (!ReferenceEquals(updated, saved)) {
-                SecretStore.Save(updated);
-                saved = updated;
-            }
-        } catch (Exception e) { profileLoadError = "Ошибка чтения или открытия профиля: " + e.Message; }
         foreach (var app in saved.ListedApps ?? saved.Apps)
             apps.Add(new AppEntry(app) { Protect = saved.Apps.Contains(app, StringComparer.OrdinalIgnoreCase) });
         AppsList.ItemsSource = apps;
@@ -53,6 +37,8 @@ public partial class MainWindow : Window
             UpdateDraft();
         };
         XrayConfigPath.TextChanged += (_, _) => UpdateDraft();
+        ProxyPortInput.Text = saved.LocalProxyPort?.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        ProxyPortInput.TextChanged += (_, _) => UpdateDraft();
         LoadDomains();
         Refresh();
         ProtectionNote.Text = OperatingSystem.IsMacOS()
@@ -65,8 +51,11 @@ public partial class MainWindow : Window
         foreach (var (box, _) in Presets()) box.IsCheckedChanged += (_, _) => UpdateDraft();
         Startup.IsVisible = NavZapret.IsVisible = OperatingSystem.IsWindows();
         if (OperatingSystem.IsWindows()) {
-            Startup.IsChecked = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RunKey)?.GetValue("Tessera") != null;
-            Startup.IsEnabled = Installer.Registered || Installer.Packaged;
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RunKey);
+            startupSaved = key?.GetValue("Tessera") != null;
+            Startup.IsChecked = startupSaved;
+            Startup.IsEnabled = startupSaved || Installer.Registered || Installer.Packaged;
+            Startup.IsCheckedChanged += (_, _) => UpdateDraft();
         }
         GuardOptions.IsVisible = OperatingSystem.IsWindows();
         ClaudeGuard.IsChecked = saved.ProtectClaude;
@@ -75,118 +64,65 @@ public partial class MainWindow : Window
         ChatGuard.IsCheckedChanged += (_,_) => UpdateDraft();
         if (OperatingSystem.IsWindows()) InspectGuard(null,new RoutedEventArgs());
         UpdateDraft();
-        timer.Tick += (_, _) => Refresh();
-        timer.Start(); InitFeatures();
-        Closed += (_, _) => { timer.Stop(); userXray.Dispose(); };
+        InitFeatures();
+        runtime.Changed += RefreshVisibleWindow;
+        Activated += (_, _) => Refresh();
+        Closed += (_, _) => runtime.Changed -= RefreshVisibleWindow;
     }
     private async void InstallClick(object? sender, RoutedEventArgs args) {
         InstallButton.IsEnabled = false;
         try {
-            bool isUpgrade=Installer.RequiresServiceUpgrade;
-            await Installer.InstallAsync();
-            if (!isUpgrade && OperatingSystem.IsWindows()) Startup.IsChecked = true;
-            Feedback.Text = "Служба установлена";
+            if (OperatingSystem.IsWindows() && runtime.ServiceStopped && !runtime.Upgrade) {
+                await WindowsBackground.StartServiceAsync();
+                Feedback.Text = "Служба запущена";
+            } else {
+                await Installer.InstallAsync();
+                Feedback.Text = "Служба готова";
+            }
         } catch (Exception e) { Feedback.Text = e.Message; }
-        finally { InstallButton.IsEnabled = true; Refresh(); }
+        finally { InstallButton.IsEnabled = true; runtime.Refresh(); }
+    }
+
+    private void RefreshVisibleWindow() {
+        if (IsVisible && WindowState != WindowState.Minimized) Refresh();
     }
 
     private void Refresh() {
         if (OperatingSystem.IsWindows()) {
-            Startup.IsEnabled = Installer.Registered || Installer.Packaged;
+            Startup.IsEnabled = startupSaved || Installer.Registered || Installer.Packaged;
             var state=ZapretRelease.ProcessState();
             var core=ZapretRelease.Core(ZapretRelease.Root);
+            StartZap.Content=state.Own ? "Перезапустить" : "Запустить";
             ZapStatus.Text=state.Own ? $"Работает ядро Tessera · {core}"
                 : state.External ? "Работает другая установка zapret"
                 : core!=null ? $"Ядро {core} готово к запуску" : "Пакет Flowseal не установлен";
         }
-        var upgrade=Installer.RequiresServiceUpgrade;
-        if (OperatingSystem.IsWindows()) userXray.Sync(saved, Installer.Registered && !upgrade && profileLoadError is null);
-        InstallButton.Content=upgrade ? "Обновить службу" : "Установить службу";
-        InstallButton.IsVisible = upgrade || (Installer.Packaged && !Installer.Registered);
-        Toggle.IsVisible = !InstallButton.IsVisible;
-        Toggle.IsEnabled = profileLoadError is null;
-        var server = new Uri(saved.Server);
-        var selectedName = catalog.Nodes.FirstOrDefault(IsCurrentNode)?.Name;
-        Endpoint.Text = selectedName ?? (saved.Engine == "xray"
-            ? "Внешний профиль Xray"
-            : $"{server.Host}:{server.Port}");
-        ConfigureTelegram.IsEnabled=CopyAppProxy.IsEnabled=false;
-        Toggle.Content = saved.Enabled ? "Выключить VPN" : "Включить VPN";
-        if (OperatingSystem.IsWindows() && !saved.Enabled && pacRevision != saved.Revision) {
-            try { PacServer.Apply(saved,false); pacRevision=saved.Revision; } catch (UnauthorizedAccessException) { }
-        }
-        if (InstallButton.IsVisible) {
-            proxyWasHealthy = false;
-            ShowConnection(upgrade ? "Доступно обновление службы" : "Требуется установка службы",
-                ConnectionGlyph.Phase.Off, "Windows запросит подтверждение.");
-            return;
-        }
-        try {
-            var status = JsonSerializer.Deserialize<EngineStatus>(File.ReadAllText(Engine.StatusFile));
-            bool proxyHealthy = saved.Enabled && status is { UpstreamHealthy: true } &&
-                status.Revision == saved.Revision && DateTimeOffset.UtcNow - status.Time <= TimeSpan.FromSeconds(12);
-            if (proxyHealthy && !proxyWasHealthy) pacRefreshToken = Guid.NewGuid();
-            proxyWasHealthy = proxyHealthy;
-            if (status == null || DateTimeOffset.UtcNow - status.Time > TimeSpan.FromSeconds(12)) {
-                ShowConnection("Служба недоступна", ConnectionGlyph.Phase.Error, "Нет связи со службой · защита не подтверждена");
-            } else if (status.Revision is null) {
-                bool failed = status.UpstreamHealthy == false;
-                ShowConnection(failed ? "Ошибка подключения" : "Подключение…",
-                    failed ? ConnectionGlyph.Phase.Error : ConnectionGlyph.Phase.Waiting, StatusDetail(status));
-            }
-            else if (status.Revision != saved.Revision) {
-                ShowConnection("Применяем правила…", ConnectionGlyph.Phase.Waiting, "Служба загружает сохранённый профиль.");
-            } else {
-                var pacKey=$"{saved.Revision}/{status.PacPort}/{status.ProxyPort}/{pacRefreshToken:N}";
-                if (OperatingSystem.IsWindows() && saved.Enabled && pacRevision!=pacKey) {
-                    PacServer.Apply(saved,true,status.PacPort,status.ProxyPort,pacRefreshToken); pacRevision=pacKey;
-                }
-                if (saved.Enabled) {
-                    localProxyPort = status.ProxyPort;
-                    ConfigureTelegram.IsEnabled = CopyAppProxy.IsEnabled = true;
-                }
-                string detail = StatusDetail(status);
-                if (saved.Engine == "xray" && userXray.Error is { } localError)
-                    detail += "\nXray · " + localError;
-                var (title, phase) = (!saved.Enabled, status.UpstreamHealthy) switch {
-                    (true, _) => ("VPN выключен", ConnectionGlyph.Phase.Off),
-                    (_, true) => ("VPN подключён", ConnectionGlyph.Phase.Ready),
-                    (_, false) => ("Ошибка подключения", ConnectionGlyph.Phase.Error),
-                    _ => ("Проверяем подключение…", ConnectionGlyph.Phase.Waiting)
-                };
-                ShowConnection(title, phase, detail);
-            }
-        } catch (Exception ex) {
-            proxyWasHealthy = false;
-            ShowConnection("Служба недоступна", ConnectionGlyph.Phase.Error, ex.Message);
-        }
+        StartZap.IsEnabled=StopZap.IsEnabled=UpdateZap.IsEnabled=ZapOptions.IsEnabled=!ZapretBusy;
+        InstallButton.Content=runtime.Upgrade ? "Обновить службу" : runtime.ServiceStopped ? "Запустить службу" : "Установить службу";
+        InstallButton.IsVisible=runtime.ShowInstall;
+        Toggle.IsVisible=!runtime.ShowInstall;
+        Toggle.IsEnabled=profileLoadError is null;
+        var server=new Uri(saved.Server);
+        Endpoint.Text=catalog.Nodes.FirstOrDefault(IsCurrentNode)?.Name ?? (saved.Engine == "xray"
+            ? "Внешний профиль Xray" : $"{server.Host}:{server.Port}");
+        ConfigureTelegram.IsEnabled=CopyAppProxy.IsEnabled=runtime.Current.Port is not null;
+        Toggle.Content=saved.Enabled ? "Выключить VPN" : "Включить VPN";
+        ConnectionTitle.Text=runtime.Current.Title;
+        StatusGlyph.Update(runtime.Current.Phase);
+        ToolTip.SetTip(StatusCard, runtime.Current.Details + "\nУзел · " + Endpoint.Text);
     }
 
-    private void ShowConnection(string title, ConnectionGlyph.Phase phase, string detail)
-    {
-        ConnectionTitle.Text = title;
-        StatusGlyph.Update(phase);
-        if (!string.IsNullOrWhiteSpace(Endpoint.Text))
-            detail = $"{detail}\nУзел · {Endpoint.Text}";
-        if (connectionDiagnostic == detail) return;
-        connectionDiagnostic = detail;
-        ToolTip.SetTip(StatusCard, detail);
-        AppendConnectionLog(detail);
+    private void RefreshLog() {
+        if (openLog is not null) openLog.Text = runtime.Log;
     }
+    private void OpenConnectionLogs(object? sender, RoutedEventArgs args) => OpenLogs(false);
+    private void OpenZapretLogs(object? sender, RoutedEventArgs args) => OpenLogs(true);
 
-    private void AppendConnectionLog(string detail)
+    private async void OpenLogs(bool zapret)
     {
-        connectionLog.Enqueue($"[{DateTime.Now:HH:mm:ss}] {detail}");
-        if (connectionLog.Count > 80) connectionLog.Dequeue();
-        if (openLog is not null) openLog.Text = ConnectionLogText();
-    }
-
-    private string ConnectionLogText() => string.Join(Environment.NewLine + Environment.NewLine, connectionLog);
-
-    private async void OpenConnectionLogs(object? sender, RoutedEventArgs args)
-    {
+        string ZapLog() => ZapretRelease.ReadLog() is { Length: >0 } value ? value : "Журнал пока пуст. Запусти Zapret из Tessera.";
         var log = new TextBox {
-            Text = ConnectionLogText(), IsReadOnly = true, AcceptsReturn = true,
+            Text = zapret ? ZapLog() : runtime.Log, IsReadOnly = true, AcceptsReturn = true,
             TextWrapping = TextWrapping.Wrap, FontFamily = new("Consolas"),
             Background = (IBrush)Resources["TesseraInput"]!,
             BorderBrush = (IBrush)Resources["TesseraInputBorder"]!,
@@ -195,9 +131,10 @@ public partial class MainWindow : Window
             CornerRadius = new Avalonia.CornerRadius(9),
             Padding = new Avalonia.Thickness(12)
         };
-        Avalonia.Automation.AutomationProperties.SetName(log, "Журнал подключения");
+        Avalonia.Automation.AutomationProperties.SetName(log, zapret ? "Журнал Zapret" : "Журнал подключения");
         var copy = DialogButton("Скопировать");
         var diagnose = DialogButton("Проверить узел");
+        diagnose.IsVisible = !zapret;
         diagnose.IsEnabled = CanCopyProxy;
         var close = DialogButton("Закрыть");
         close.IsCancel = true;
@@ -211,7 +148,7 @@ public partial class MainWindow : Window
             Children = { log, actions }
         };
         Grid.SetRow(actions, 1);
-        var window = CreateThemedDialog("Логи подключения");
+        var window = CreateThemedDialog(zapret ? "Логи Zapret" : "Логи подключения");
         window.Width = 690;
         window.Height = 410;
         window.MinWidth = 390;
@@ -221,30 +158,51 @@ public partial class MainWindow : Window
         diagnose.Click += async (_, _) => {
             diagnose.IsEnabled = false;
             string node = Endpoint.Text ?? "Текущее подключение";
-            AppendConnectionLog($"Проверка · {node}\n{await ConnectionProbe.Trace(localProxyPort)}");
+            runtime.AppendLog($"Проверка · {node}\n{await ConnectionProbe.Trace(localProxyPort)}");
             diagnose.IsEnabled = CanCopyProxy;
         };
         copy.Click += async (_, _) => {
             if (window.Clipboard is { } clipboard) await clipboard.SetTextAsync(log.Text ?? "");
         };
-        openLog = log;
+        var logTimer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        if(zapret) {
+            logTimer.Tick += (_,_) => {
+                var latest = ZapLog();
+                if(log.Text != latest) log.Text = latest;
+            };
+            logTimer.Start();
+        } else {
+            openLog = log;
+            runtime.LogChanged += RefreshLog;
+        }
         try { await window.ShowDialog(this); }
-        finally { openLog = null; }
+        finally {
+            logTimer.Stop();
+            if(!zapret) { runtime.LogChanged -= RefreshLog; openLog = null; }
+        }
     }
 
-    internal bool VpnEnabled => saved.Enabled;
-    internal bool CanToggleFromTray => Toggle.IsVisible && Toggle.IsEnabled;
+    internal static string UnloadWindowFile => Path.Combine(Profile.Folder,"unload-window-in-tray");
+    internal bool CanUnload => !SaveButton.IsEnabled && !busy && !ZapretBusy && InstallButton.IsEnabled
+        && !HasZapretDraft() && !(Wizard.IsVisible && step != 0)
+        && string.IsNullOrWhiteSpace(ConnectionName.Text) && string.IsNullOrWhiteSpace(ConnectionInput.Text);
+
     internal bool CanCopyProxy => CopyAppProxy.IsEnabled;
-    internal void ToggleFromTray() => ToggleClick(null, new RoutedEventArgs());
     internal void ShowLogsFromTray() => OpenConnectionLogs(null, new RoutedEventArgs());
+    internal void ShowZapretFromTray() => Navigate(NavZapret, new RoutedEventArgs());
+    internal void ShowZapretLogsFromTray() => OpenLogs(true);
+    internal void ShowMessage(string message) => Feedback.Text=message;
+    internal void ShowZapretMessage(string message, bool navigate=false) {
+        if (navigate) ShowZapretFromTray();
+        ZapDetails.Text=message;
+        Refresh();
+    }
+    private static bool ZapretBusy => ZapretRelease.Changing || ZapretRelease.Updating;
     internal void CopyProxyFromTray() => CopyAppProxyAddress(null, new RoutedEventArgs());
 
     private bool IsCurrentNode(Node node) => saved.Engine == "xray"
         ? node.XrayConfigPath is not null && string.Equals(node.XrayConfigPath, saved.EngineConfig, StringComparison.OrdinalIgnoreCase)
         : node.XrayConfigPath is null && node.Address == saved.Server;
-
-    private static string StatusDetail(EngineStatus status) => status.Engine is null ? status.Message
-        : $"{status.Message}\nдвижок: {status.Engine} · сервер: {status.Server ?? "—"} · проверка: {status.Probe} · ошибка: {status.Error ?? "—"}";
 
     private void LoadEngineOptions() {
         EnginePicker.SelectedIndex = saved.Engine == "xray" ? 1 : 0;
@@ -262,7 +220,7 @@ public partial class MainWindow : Window
         XrayConfigPath.Text = path;
         UpdateDraft();
     }
-    private int localProxyPort;
+    private int localProxyPort => runtime.Current.Port ?? 0;
     private async void CopyAppProxyAddress(object? sender, RoutedEventArgs e) {
         if (!CopyAppProxy.IsEnabled || Clipboard is not { } clipboard) return;
         var address = $"127.0.0.1:{localProxyPort}";
@@ -303,6 +261,8 @@ public partial class MainWindow : Window
         RemoveButton.IsEnabled = AppsList.SelectedItem is AppEntry;
 
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    private bool startupSaved;
+    private bool StartupChanged => OperatingSystem.IsWindows() && (Startup.IsChecked == true) != startupSaved;
     private (CheckBox Box,string[] Domains)[] Presets() => [
         (ClaudeSites, ["claude.ai","anthropic.com"]),
         (ChatSites, Profile.ChatGptDomains),
@@ -317,55 +277,29 @@ public partial class MainWindow : Window
         DomainBox.Text = string.Join(Environment.NewLine,remaining);
     }
 
-    private void StartupClick(object? sender, RoutedEventArgs args) {
-        if (!OperatingSystem.IsWindows()) return;
-        try {
-            using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(RunKey);
-            var executable = Installer.Registered ? Path.Combine(Engine.Root,"app","Tessera.exe") : Environment.ProcessPath;
-            if (Startup.IsChecked == true) key.SetValue("Tessera", $"\"{executable}\" --tray");
-            else key.DeleteValue("Tessera",false);
-        } catch (Exception e) { Startup.IsChecked = Startup.IsChecked != true; Feedback.Text = e.Message; }
+    private void SaveStartup() {
+        if (!OperatingSystem.IsWindows() || !StartupChanged) return;
+        bool enabled = Startup.IsChecked == true;
+        using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(RunKey);
+        if (enabled) {
+            var executable = Installer.Packaged ? Environment.ProcessPath : Path.Combine(Engine.Root,"app","Tessera.exe");
+            if (!File.Exists(executable)) throw new IOException("Не найден файл Tessera для автозапуска.");
+            key.SetValue("Tessera", $"\"{executable}\" --tray");
+        } else key.DeleteValue("Tessera",false);
+        startupSaved = enabled;
     }
 
-    private async void ZapClick(object? sender, RoutedEventArgs args) {
-        if(!OperatingSystem.IsWindows()) return;
-        StartZap.IsEnabled=StopZap.IsEnabled=false;
-        try {
-            if(sender==StartZap) {
-                if(ZapPreset.SelectedItem is not string preset) {
-                    ZapDetails.Text="Скачай пакет Flowseal и выбери пресет.";
-                    return;
-                }
-                var existing=ZapretRelease.ProcessState();
-                if(existing.External) { ZapDetails.Text="Работает другая установка zapret. Заверши её перед запуском пресета Tessera."; return; }
-                if(existing.Own) await StopOwnedZapret();
-                ZapretRelease.Start(preset);
-                for(int i=0;i<30;i++) {
-                    if(ZapretRelease.ProcessState().Own) {
-                        Profile.Write(Path.Combine(Profile.Folder,"preset.txt"),preset,true);
-                        ZapDetails.Text=$"Активный пресет · {preset}";
-                        return;
-                    }
-                    await Task.Delay(350);
-                }
-                ZapDetails.Text="Ядро не подтвердило запуск. Журнал Flowseal: "+Path.Combine(ZapretRelease.Root,"launch.log");
-            } else {
-                await StopOwnedZapret();
-                ZapDetails.Text=ZapretRelease.ProcessState().Own ? "Ядро всё ещё активно." : "Ядро Tessera остановлено.";
-            }
-        } catch(Exception e) { ZapDetails.Text=e.Message; }
-        finally {StartZap.IsEnabled=StopZap.IsEnabled=true; Refresh();}
-    }
+    private async void ZapClick(object? sender, RoutedEventArgs args) => await ChangeZapret(sender==StartZap);
 
-    private static async Task StopOwnedZapret() {
-        if(!ZapretRelease.ProcessState().Own) return;
-        using var helper=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!) {
-            UseShellExecute=true,Verb="runas",ArgumentList={"--stop-flowseal",ZapretRelease.Root}
-        }) ?? throw new IOException("Не удалось открыть мастер остановки zapret.");
-        await helper.WaitForExitAsync();
-        if(helper.ExitCode!=0) throw new IOException("Не удалось остановить ядро Tessera.");
+    private async Task ChangeZapret(bool start) {
+        if (!OperatingSystem.IsWindows() || ZapretBusy) return;
+        var operation = ZapretRelease.Change(start, ZapPreset.SelectedItem as string);
+        Refresh();
+        ZapDetails.Text = await operation;
+        if (start && ZapDetails.Text.StartsWith("Активный пресет",StringComparison.Ordinal))
+            loadedZapPreset=ZapPreset.SelectedItem as string;
+        Refresh();
     }
-
     private async void InspectGuard(object? sender, RoutedEventArgs args) {
         if (!OperatingSystem.IsWindows()) { GuardResult.Text = "Проверка доступна в Windows."; return; }
         GuardResult.Text = "Проверяю правила…";
@@ -387,6 +321,10 @@ public partial class MainWindow : Window
         } catch (Exception e) { GuardResult.Text=e.Message; }
     }
 
+    private int? DraftProxyPort => string.IsNullOrWhiteSpace(ProxyPortInput.Text) ? null
+        : int.TryParse(ProxyPortInput.Text.Trim(), System.Globalization.NumberStyles.None,
+            System.Globalization.CultureInfo.InvariantCulture, out int port) ? port : 0;
+
     private Profile Draft() => saved with {
         Apps = apps.Where(app => app.Protect).Select(app => app.Path).ToArray(),
         Domains = (DomainBox.Text ?? "").Split(['\n','\r',',',';'],
@@ -398,19 +336,29 @@ public partial class MainWindow : Window
         ProtectChat = ChatGuard.IsChecked == true,
         MediaThroughVpn = MediaMode.IsChecked == true,
         CliProxy = CliProxy.IsChecked == true,
+        LocalProxyPort = DraftProxyPort,
         OmitSubscriptionDeviceId = SendDeviceId.IsChecked == false,
         Engine = EnginePicker.SelectedIndex == 1 ? "xray" : "sing-box",
         EngineConfig = EnginePicker.SelectedIndex == 1 ? XrayConfigPath.Text?.Trim() : saved.EngineConfig
     };
 
-    private void UpdateDraft() {
-        var draft = Draft();
-        SaveButton.IsEnabled = profileLoadError is null && (draft.Engine != saved.Engine || draft.EngineConfig != saved.EngineConfig
+    private bool ProfileChanged(Profile draft) {
+        if (draft.Engine != saved.Engine || draft.EngineConfig != saved.EngineConfig
+            || draft.LocalProxyPort != saved.LocalProxyPort
             || draft.OmitSubscriptionDeviceId != saved.OmitSubscriptionDeviceId
             || (draft.Engine == "xray" && xrayConfigNeedsImport)
-            || draft.MediaThroughVpn != saved.MediaThroughVpn || draft.CliProxy != saved.CliProxy || draft.ProtectClaude != saved.ProtectClaude || draft.ProtectChat != saved.ProtectChat || !draft.Domains.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(saved.Domains)
-            || !draft.Apps.SequenceEqual(saved.Apps, StringComparer.OrdinalIgnoreCase)
-            || !draft.ListedApps!.SequenceEqual(saved.ListedApps ?? saved.Apps, StringComparer.OrdinalIgnoreCase));
+            || draft.MediaThroughVpn != saved.MediaThroughVpn || draft.CliProxy != saved.CliProxy || draft.ProtectClaude != saved.ProtectClaude || draft.ProtectChat != saved.ProtectChat
+            || !draft.Apps.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(saved.Apps)
+            || !draft.ListedApps!.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(saved.ListedApps ?? saved.Apps))
+            return true;
+        try {
+            return !Profile.NormalizeDomains(draft.Domains).ToHashSet(StringComparer.Ordinal).SetEquals(saved.Domains);
+        } catch (ArgumentException) { return true; }
+        catch (FormatException) { return true; }
+    }
+
+    private void UpdateDraft() {
+        SaveButton.IsEnabled = profileLoadError is null && (StartupChanged || ProfileChanged(Draft()));
         Feedback.Classes.Set("pending",SaveButton.IsEnabled);
         Feedback.Text = profileLoadError ?? (SaveButton.IsEnabled ? "●  Есть несохранённые изменения" : "Все изменения сохранены");
     }
@@ -436,14 +384,20 @@ public partial class MainWindow : Window
     private void SaveClick(object? sender, RoutedEventArgs args) {
         try {
             var candidate = Draft();
-            if (candidate.Engine == "xray" && (xrayConfigNeedsImport || candidate.EngineConfig != saved.EngineConfig
-                    || candidate.EngineConfigId is null)) {
-                candidate = PrepareXrayConfig(candidate);
+            if (ProfileChanged(candidate)) {
+                if (candidate.Engine == "xray" && (xrayConfigNeedsImport || candidate.EngineConfig != saved.EngineConfig
+                        || candidate.EngineConfigId is null)) {
+                    candidate = PrepareXrayConfig(candidate);
+                }
+                runtime.Save(candidate);
+                xrayConfigNeedsImport = false;
+                RefreshSavedEditor(true);
             }
-            Save(candidate, true);
+            SaveStartup();
+            UpdateDraft();
         } catch (Exception e) {
             UpdateDraft();
-            Feedback.Text = e.Message;
+            Feedback.Text = "Не удалось сохранить изменения. " + e.Message;
         }
     }
 
@@ -455,22 +409,23 @@ public partial class MainWindow : Window
             throw new FormatException("Выберите полный путь к конфигу Xray.");
         var json = XrayConfig.Read(path);
         _ = XrayConfig.ProxyPort(json);
-        var updated = (candidate with { EngineConfigId = XrayConfig.Id(json) }).Validate();
-        xrayConfigNeedsImport = false;
-        return updated;
+        return (candidate with { EngineConfigId = XrayConfig.Id(json) }).Validate();
     }
     private void ToggleClick(object? sender, RoutedEventArgs args) => Save(saved with { Enabled = !saved.Enabled }, false);
-    private void Save(Profile candidate, bool normalizeEditor) {
-        if (profileLoadError is not null) { Feedback.Text = profileLoadError; return; }
+    private bool Save(Profile candidate, bool normalizeEditor) {
+        if (profileLoadError is not null) { Feedback.Text = profileLoadError; return false; }
         try {
-            var updated = candidate.Validate();
-            SecretStore.Save(updated);
-            saved = updated;
-            ConnectionSelection(null, null);
-            if (normalizeEditor) LoadDomains();
-            UpdateDraft();
-            UpdatePreview();
-            Refresh();
-        } catch (Exception e) { Feedback.Text = e.Message; }
+            runtime.Save(candidate);
+            RefreshSavedEditor(normalizeEditor);
+            return true;
+        } catch (Exception e) { Feedback.Text = e.Message; return false; }
+    }
+
+    private void RefreshSavedEditor(bool normalizeEditor) {
+        ConnectionSelection(null, null);
+        if (normalizeEditor) LoadDomains();
+        UpdateDraft();
+        UpdatePreview();
+        Refresh();
     }
 }

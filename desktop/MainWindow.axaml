@@ -108,6 +108,7 @@
  <SolidColorBrush x:Key="TesseraInput">#1C1824</SolidColorBrush>
  <SolidColorBrush x:Key="TesseraInputBorder">#51445A</SolidColorBrush>
  <SolidColorBrush x:Key="TesseraNavAccent">#F06B9B</SolidColorBrush>
+ <SolidColorBrush x:Key="TesseraNavHover">#211923</SolidColorBrush>
  <SolidColorBrush x:Key="TesseraActionText">#160B16</SolidColorBrush>
  <SolidColorBrush x:Key="TesseraHoverText">#160B16</SolidColorBrush>
  <SolidColorBrush x:Key="TesseraPrimary">#F06B9B</SolidColorBrush>
@@ -142,11 +143,11 @@
         </Grid>
       </ControlTemplate></Setter>
     </Style>
-    <Style Selector="Button.nav:pointerover /template/ Border#NavHighlight"><Setter Property="Background" Value="#211722"/></Style>
+    <Style Selector="Button.nav:pointerover /template/ Border#NavHighlight"><Setter Property="Background" Value="{DynamicResource TesseraNavHover}"/></Style>
     <Style Selector="Button.nav.selected, Button.nav.selected:pointerover, Button.nav.selected:pressed"><Setter Property="Foreground" Value="{DynamicResource TesseraNavAccent}"/></Style>
     <Style Selector="Button.nav.selected /template/ Border#NavIndicator"><Setter Property="Opacity" Value="1"/></Style>
-    <Style Selector="Button.nav.selected /template/ Border#NavHighlight, Button.nav.selected:pointerover /template/ Border#NavHighlight"><Setter Property="Background" Value="#20101A"/></Style>
-    <Style Selector="Button.nav:focus-visible /template/ Border#NavHighlight"><Setter Property="BoxShadow" Value="inset 0 0 0 1 #A66482"/></Style>
+    <Style Selector="Button.nav.selected /template/ Border#NavHighlight, Button.nav.selected:pointerover /template/ Border#NavHighlight, Button.nav.selected:pressed /template/ Border#NavHighlight"><Setter Property="Background" Value="{DynamicResource TesseraAccentTint}"/></Style>
+    <Style Selector="Button.nav:focus-visible /template/ Border#NavHighlight"><Setter Property="BorderBrush" Value="{DynamicResource TesseraActionBorder}"/><Setter Property="BorderThickness" Value="1"/></Style>
     <Style Selector="Button.danger"><Setter Property="Foreground" Value="{DynamicResource TesseraNavAccent}"/><Setter Property="BorderBrush" Value="{DynamicResource TesseraActionBorder}"/></Style>
     <Style Selector="TextBox"><Setter Property="MinHeight" Value="42"/><Setter Property="CornerRadius" Value="9"/><Setter Property="Padding" Value="12,9"/><Setter Property="Background" Value="{DynamicResource TesseraInput}"/><Setter Property="BorderBrush" Value="{DynamicResource TesseraInputBorder}"/><Setter Property="Foreground" Value="#FFFFFF"/><Setter Property="SelectionBrush" Value="{DynamicResource TesseraSelection}"/><Setter Property="SelectionForegroundBrush" Value="{DynamicResource TesseraSelectionText}"/></Style>
     <Style Selector="ComboBox"><Setter Property="CornerRadius" Value="9"/><Setter Property="MinHeight" Value="42"/><Setter Property="Padding" Value="12,8"/><Setter Property="Background" Value="{DynamicResource TesseraInput}"/><Setter Property="BorderBrush" Value="{DynamicResource TesseraInputBorder}"/><Setter Property="Foreground" Value="#F6EFF6"/></Style>
@@ -266,7 +267,10 @@
     <Button Grid.Column="1" Content="Выбрать файл…" Click="PickXrayConfig"/>
   </Grid>
 </StackPanel>
-<CheckBox Name="Startup" Content="Открывать в трее при входе в Windows" Click="StartupClick"/>
+<TextBlock Text="Локальный порт прокси" FontWeight="SemiBold"/>
+<TextBox Name="ProxyPortInput" Width="200" HorizontalAlignment="Left" MaxLength="5" Watermark="Автоматически" AutomationProperties.Name="Локальный порт прокси"/>
+<TextBlock Classes="detail" TextWrapping="Wrap" Text="Оставь поле пустым для автоматического выбора. При смене порта активное подключение перезапустится."/>
+<CheckBox Name="Startup" Content="Открывать в трее при входе в Windows"/>
 <CheckBox Name="MediaMode" Content="YouTube и Discord через VPN"/>
 <CheckBox Name="CliProxy" Content="Прокси для консольных приложений при включённом VPN"/>
 <CheckBox Name="SendDeviceId" Content="Отправлять идентификатор устройства (HWID) при загрузке подписок" IsChecked="True"/>
@@ -293,6 +297,8 @@
  <Slider Name="InputOpacity" Grid.Row="1" Grid.ColumnSpan="2" Minimum="70" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" AutomationProperties.Name="Плотность полей и кнопок"/>
 </Grid>
 <CheckBox Name="ReduceMotion" Content="Уменьшить анимацию" Click="MotionChanged"/>
+<CheckBox Name="UnloadInTray" Content="Выгружать окно при закрытии в трей" Click="ChangeTrayMemory"/>
+<TextBlock Classes="detail" TextWrapping="Wrap" Text="VPN и Zapret продолжают работать. При открытии из трея окно загрузится заново."/>
 <Button Content="Восстановить оформление" Click="ResetAppearance"/>
 </StackPanel></Border>
 <Border Name="SettingsDataPage" IsVisible="False"><StackPanel Margin="0,12,0,0" Spacing="9">
@@ -372,10 +378,34 @@
 
 
 <Border Name="ZapretTab" IsVisible="False"><StackPanel Margin="20,14" Spacing="12">
-<TextBlock Text="YouTube и Discord" FontSize="22" FontWeight="SemiBold"/>
-<TextBlock Classes="detail" Text="Пресеты Flowseal и проверка прямого доступа."/>
-<Border Background="#213338" Padding="14" CornerRadius="10"><TextBlock Name="ZapStatus"/></Border>
-<ComboBox Name="ZapPreset" MinWidth="240"/><WrapPanel><Button Name="UpdateZap" Content="Обновить из Flowseal" Click="UpdateZapret" Margin="0,0,8,0"/><Button Content="Тест YouTube и Discord" Click="CheckZapret"/></WrapPanel><TextBlock Name="ZapDetails" Classes="detail"/><StackPanel Orientation="Horizontal" Spacing="8"><Button Name="StartZap" Content="Запустить" Click="ZapClick"/><Button Name="StopZap" Content="Остановить" Click="ZapClick"/></StackPanel>
+<TextBlock Text="Zapret" FontSize="22" FontWeight="SemiBold"/>
+<TextBlock Name="ZapStatus" Classes="detail"/>
+<ComboBox Name="ZapPreset" MinWidth="240" AutomationProperties.Name="Пресет Flowseal"/>
+<WrapPanel>
+  <Button Name="StartZap" Content="Запустить" Click="ZapClick" Margin="0,0,8,6"/>
+  <Button Name="StopZap" Content="Остановить" Click="ZapClick" Margin="0,0,8,6"/>
+  <Button Content="Логи Zapret" Click="OpenZapretLogs" Margin="0,0,8,6"/>
+  <Button Name="UpdateZap" Content="Обновить из Flowseal" Click="UpdateZapret" Margin="0,0,8,6"/>
+  <Button Content="Тест YouTube и Discord" Click="CheckZapret" Margin="0,0,8,6"/>
+</WrapPanel>
+<StackPanel Name="ZapOptions" Spacing="8" IsVisible="False">
+  <TextBlock Text="Игровой фильтр" FontWeight="SemiBold"/>
+  <ComboBox Name="ZapGameMode" MinWidth="240" AutomationProperties.Name="Режим игрового фильтра"/>
+  <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+    <StackPanel Spacing="4">
+      <TextBlock Text="Порты TCP" Classes="detail"/>
+      <TextBox Name="ZapTcpPorts" AutomationProperties.Name="Порты TCP"/>
+    </StackPanel>
+    <StackPanel Grid.Column="1" Spacing="4">
+      <TextBlock Text="Порты UDP" Classes="detail"/>
+      <TextBox Name="ZapUdpPorts" AutomationProperties.Name="Порты UDP"/>
+    </StackPanel>
+  </Grid>
+  <TextBlock Text="Фильтр IPSet" FontWeight="SemiBold"/>
+  <ComboBox Name="ZapIpSet" MinWidth="240" AutomationProperties.Name="Фильтр IPSet"/>
+  <Button Content="Сохранить настройки Zapret" Click="SaveZapretOptions"/>
+</StackPanel>
+<TextBlock Name="ZapDetails" Classes="detail" TextWrapping="Wrap"/>
 </StackPanel></Border>
 
 

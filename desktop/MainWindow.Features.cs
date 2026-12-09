@@ -36,6 +36,7 @@ public partial class MainWindow
             }
         };
         ReduceMotion.IsChecked=File.Exists(MotionFile);
+        UnloadInTray.IsChecked=File.Exists(UnloadWindowFile);
         Tiles.SetAnimation(ReduceMotion.IsChecked!=true);
         StatusGlyph.SetAnimation(ReduceMotion.IsChecked != true);
         MediaMode.IsChecked=saved.MediaThroughVpn;
@@ -169,11 +170,12 @@ public partial class MainWindow
         var candidate = node.XrayConfigPath is null
             ? saved with { Engine = "sing-box", Server = node.Address }
             : PrepareXrayConfig(saved with { Engine = "xray", EngineConfig = node.XrayConfigPath });
-        Save(candidate, false);
-        LoadEngineOptions();
-        if (saved.Engine == candidate.Engine && saved.Server == candidate.Server &&
-                saved.EngineConfigId == candidate.EngineConfigId)
+        if (Save(candidate, false)) {
+            xrayConfigNeedsImport = false;
+            LoadEngineOptions();
+            UpdateDraft();
             NodesStatus.Text = $"Выбран {node.Name}.";
+        }
         return Task.CompletedTask;
     }
 
@@ -330,15 +332,54 @@ public partial class MainWindow
         WizardText.Text=Steps[step];
         if(step==2) WizardNext.Content="Готово";
     }
+    private void ChangeTrayMemory(object? sender, RoutedEventArgs e) {
+        try {
+            if (UnloadInTray.IsChecked == true) Profile.Write(UnloadWindowFile,"1",true);
+            else File.Delete(UnloadWindowFile);
+        } catch (Exception ex) {
+            UnloadInTray.IsChecked=File.Exists(UnloadWindowFile);
+            Feedback.Text=ex.Message;
+        }
+    }
+
+    private ZapretSettings? loadedZapSettings;
+    private string? loadedZapPreset;
+    private ZapretSettings ZapDraft() =>
+        new(ZapGameMode.SelectedIndex,ZapTcpPorts.Text??"",ZapUdpPorts.Text??"",ZapIpSet.SelectedIndex);
+    private bool HasZapretDraft() => ZapOptions.IsVisible && (ZapDraft() != loadedZapSettings
+        || !Equals(ZapPreset.SelectedItem,loadedZapPreset));
+
     private void ReloadZapret() {
         var old=ZapPreset.SelectedItem as string;
         var options=ZapretRelease.Presets();
         ZapPreset.ItemsSource=options;
-        var chosen=old??(File.Exists(Path.Combine(Profile.Folder,"preset.txt"))?File.ReadAllText(Path.Combine(Profile.Folder,"preset.txt")):null);
+        var chosen=old??ZapretRelease.PreferredPreset();
         ZapPreset.SelectedItem=options.FirstOrDefault(x=>x==chosen)??options.FirstOrDefault(x=>x=="general (ALT).bat")??options.FirstOrDefault();
+        loadedZapPreset=ZapPreset.SelectedItem as string;
+        ZapOptions.IsVisible=ZapretSettings.Supported(ZapretRelease.Root);
+        if(!ZapOptions.IsVisible) return;
+        var settings=ZapretSettings.Load(ZapretRelease.Root);
+        loadedZapSettings=settings;
+        ZapGameMode.ItemsSource=new[]{"Выключен","TCP и UDP","Только TCP","Только UDP"};
+        ZapIpSet.ItemsSource=new[]{"По списку IP","Выключен","Любой IP"};
+        ZapGameMode.SelectedIndex=settings.GameMode;
+        ZapIpSet.SelectedIndex=settings.IpSet;
+        ZapTcpPorts.Text=settings.Tcp;
+        ZapUdpPorts.Text=settings.Udp;
+    }
+    private void SaveZapretOptions(object? sender,RoutedEventArgs e) {
+        try {
+            if(ZapGameMode.SelectedIndex<0 || ZapIpSet.SelectedIndex<0) return;
+            ZapDraft().Save(ZapretRelease.Root);
+            loadedZapSettings=ZapDraft();
+            ZapDetails.Text=ZapretRelease.ProcessState().Own ? "Настройки сохранены. Перезапусти Zapret, чтобы применить их."
+                : "Настройки сохранены и применятся при запуске Zapret.";
+        } catch(Exception ex) { ZapDetails.Text=ex.Message; }
     }
     private async void UpdateZapret(object? sender,RoutedEventArgs e) {
-        UpdateZap.IsEnabled=false;
+        if (ZapretBusy) return;
+        ZapretRelease.Updating=true;
+        UpdateZap.IsEnabled=StartZap.IsEnabled=StopZap.IsEnabled=ZapOptions.IsEnabled=false;
         try {
             ZapDetails.Text="Проверяю актуальную версию Flowseal…";
             var result=await ZapretRelease.Download();
@@ -346,7 +387,7 @@ public partial class MainWindow
             if(result.Updated) ReloadZapret();
         } catch(IOException ex) { ZapDetails.Text=ex.Message; }
         catch(Exception) { ZapDetails.Text="Не удалось проверить версию Flowseal. Проверь доступ к GitHub."; }
-        finally {UpdateZap.IsEnabled=true;}
+        finally {ZapretRelease.Updating=false; Refresh();}
     }
     private async void CheckZapret(object? sender,RoutedEventArgs e) {
         ZapDetails.Text="Проверяю YouTube и Discord…";
@@ -367,7 +408,7 @@ public partial class MainWindow
             (File.Exists(Path.Combine(ZapretRelease.Root,"release.txt"))?File.ReadAllText(Path.Combine(ZapretRelease.Root,"release.txt")):"—"));
         Add("profile.json",JsonSerializer.Serialize(new {saved.Enabled,saved.ProtectClaude,saved.ProtectChat,
             saved.MediaThroughVpn,saved.CliProxy,saved.Engine,Domains=saved.Domains.Length,Apps=saved.Apps.Length},Profile.Json));
-        Add("status.txt",connectionDiagnostic+"\n"+GuardResult.Text+"\n"+ZapStatus.Text);
+        Add("status.txt",runtime.Current.Details+"\n"+GuardResult.Text+"\n"+ZapStatus.Text);
         Feedback.Text="Диагностика сохранена.";
     }
     private Task<bool> ConfirmRemoval(string title, string message, string action)

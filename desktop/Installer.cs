@@ -3,7 +3,6 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
-using Microsoft.Win32;
 
 namespace ClaudeSplit;
 
@@ -17,7 +16,7 @@ internal static class Installer
     public static bool Packaged => File.Exists(SourceEngine);
     public static bool Registered => File.Exists(Path.Combine(Engine.Root, "profile-path.txt"));
 
-    private const string ServiceProtocol = "5";
+    private const string ServiceProtocol = "6";
     private static string ProtocolFile => Path.Combine(Engine.Root,"service-version.txt");
     public static bool RequiresServiceUpgrade => OperatingSystem.IsWindows() && Registered && Packaged && !CurrentService();
 
@@ -114,8 +113,6 @@ internal static class Installer
     static void RegisterWindowsUser()
     {
         var installed = Path.Combine(Engine.Root, "app", "Tessera.exe");
-        using var startup = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
-        startup.SetValue("Tessera", $"\"{installed}\" --tray");
         dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell", true)!)!;
         dynamic shortcut = shell.CreateShortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Tessera.lnk"));
         shortcut.TargetPath = installed;

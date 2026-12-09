@@ -11,8 +11,10 @@ internal sealed class UserXray : IDisposable
     public const int Port = 10811;
     private Process? process;
     private string? configPath, configId;
+    private int proxyPort;
     private DateTimeOffset retryAfter;
     public string? Error { get; private set; }
+    public bool IsRunning => process is { HasExited: false };
 
     public void Sync(Profile profile, bool serviceReady)
     {
@@ -20,17 +22,19 @@ internal sealed class UserXray : IDisposable
             Dispose();
             return;
         }
-        if (configId == profile.EngineConfigId && process is { HasExited: false }) return;
-        if (configId == profile.EngineConfigId && DateTimeOffset.UtcNow < retryAfter) return;
-        int? exitCode = configId == profile.EngineConfigId && process is { HasExited: true }
+        bool sameConfig = configId == profile.EngineConfigId && proxyPort == profile.XrayProxyPort;
+        if (sameConfig && process is { HasExited: false }) return;
+        if (sameConfig && DateTimeOffset.UtcNow < retryAfter) return;
+        int? exitCode = sameConfig && process is { HasExited: true }
             ? process.ExitCode : null;
         Dispose();
         configId = profile.EngineConfigId;
+        proxyPort = profile.XrayProxyPort;
         retryAfter = DateTimeOffset.UtcNow.AddSeconds(12);
         try {
             string json = XrayConfig.Read(profile.EngineConfig!);
             if (XrayConfig.Id(json) != configId) throw new IOException("Конфиг изменился. Выберите узел ещё раз.");
-            (process, configPath) = Start(json, Port);
+            (process, configPath) = Start(json, proxyPort);
             if (exitCode is int code) Error = $"Xray завершился с кодом {code}. Выполняется повторный запуск.";
         } catch (Exception ex) { Error = ex.Message; }
     }
@@ -90,7 +94,10 @@ internal sealed class UserXray : IDisposable
                 bool primary = !primaryAssigned && original == primaryPort && protocol is "socks" or "mixed";
                 if (primary) primaryAssigned = true;
                 var lease = new TcpListener(IPAddress.Loopback, primary ? activePort ?? 0 : 0);
-                lease.Start();
+                try { lease.Start(); }
+                catch (SocketException ex) when (primary && activePort is int port) {
+                    throw new IOException($"Локальный порт прокси {port} недоступен.", ex);
+                }
                 leases.Add(lease);
                 item["port"] = ((IPEndPoint)lease.LocalEndpoint).Port;
             }

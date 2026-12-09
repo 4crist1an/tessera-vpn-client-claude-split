@@ -39,8 +39,11 @@ internal static class RoutingTest
             foreach (var enabled in new[] { true,false }) {
                 var source = Path.Combine(dir.FullName,"profile.json");
                 var config = Path.Combine(dir.FullName,"config.json");
+                int port;
+                using (var reserved = Listen()) port = Port(reserved);
                 File.WriteAllText(source,JsonSerializer.Serialize(new { Enabled=enabled,Server=$"socks5://127.0.0.1:{Port(upstream)}",
-                    Apps=new[]{app}, Domains=new[]{"Selected.Test","*.selected.test","пример.рф"} }));
+                    Apps=new[]{app}, Domains=new[]{"Selected.Test","*.selected.test","пример.рф"},
+                    LocalProxyPort=enabled ? port : (int?)null }));
                 await Check(desktop,"--check-profile",source,config);
                 await Check(engine,"check","-c",config);
                 var json = JsonNode.Parse(File.ReadAllText(config))!.AsObject();
@@ -50,11 +53,12 @@ internal static class RoutingTest
                 if(!pac.Contains("xn--e1afmkfd.xn--p1ai")||!pac.Contains("selected.test")||
                     !pac.Contains("dnsDomainIs")||!pac.Contains("return \"DIRECT\"")||pac.Contains("; DIRECT"))
                     throw new IOException("PAC не прошёл проверку.");
+                if (!pac.Contains($"PROXY 127.0.0.1:{(enabled ? port : 10809)}")
+                    || (int?)json["inbounds"]![0]!["listen_port"] != (enabled ? port : 10809))
+                    throw new IOException("PAC и sing-box используют неверный локальный порт.");
                 if((string?)json["inbounds"]![0]!["type"]!="mixed"||(string?)json["route"]!["final"]!="vpn")
                     throw new IOException("Ожидался mixed с выходом через VPN.");
-                int port;
-                using (var reserved = Listen()) port = Port(reserved);
-                json["inbounds"] = new JsonArray(new JsonObject { ["type"]="mixed",["listen"]="127.0.0.1",["listen_port"]=port });
+                if (!enabled) json["inbounds"]![0]!["listen_port"] = port;
                 json.Remove("experimental");
                 json["dns"]!["servers"]![0]!["server"]="127.0.0.1";
                 File.WriteAllText(config,json.ToJsonString());
@@ -100,6 +104,14 @@ internal static class RoutingTest
             await Check(desktop, "--check-pac", profile, pac);
             if (!File.ReadAllText(pac).Contains($"PROXY 127.0.0.1:{port}"))
                 throw new IOException("PAC не использует порт из конфига Xray.");
+            var customProfile = JsonNode.Parse(File.ReadAllText(profile))!.AsObject();
+            using (var customPort = Listen()) {
+                customProfile["LocalProxyPort"] = Port(customPort);
+                File.WriteAllText(profile, customProfile.ToJsonString());
+                await Check(desktop, "--check-pac", profile, pac);
+                if (!File.ReadAllText(pac).Contains($"PROXY 127.0.0.1:{Port(customPort)}"))
+                    throw new IOException("PAC не использует пользовательский порт Xray.");
+            }
             await Check(engine, "run", "-test", "-config", config);
 
             using var child = Start(engine, "run", "-config", config);

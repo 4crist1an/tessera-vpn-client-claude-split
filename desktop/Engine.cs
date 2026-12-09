@@ -36,7 +36,7 @@ sealed class Engine(ILogger<Engine> logger) : BackgroundService
         var guard = OperatingSystem.IsWindows() ? new WindowsGuard() : null;
         bool? upstreamHealthy = null;
         DateTimeOffset nextProbe = DateTimeOffset.MinValue;
-        (string Engine, string Config)? running = null;
+        (string Engine, string Config, int? Port)? running = null;
         Profile? profile = null;
         string? probeError = null;
         pacPort = Available(18080,18081);
@@ -58,7 +58,7 @@ sealed class Engine(ILogger<Engine> logger) : BackgroundService
                         continue;
                     }
                     bool xray = profile.Engine == "xray";
-                    var target = (profile.Engine, xray ? profile.EngineConfigId! : profile.Server);
+                    var target = (profile.Engine, xray ? profile.EngineConfigId! : profile.Server, profile.LocalProxyPort);
                     if (child is { HasExited: true }) {
                         child.WaitForExit();
                         int exit = child.ExitCode;
@@ -76,7 +76,7 @@ sealed class Engine(ILogger<Engine> logger) : BackgroundService
                         }
                         child?.Dispose();
                         child = null;
-                        int requestedPort = xray ? UserXray.Port : Available(10809, 10810);
+                        int requestedPort = xray ? profile.XrayProxyPort : SingBoxPort(profile);
                         if (!xray) {
                             Profile.Write(config, Routing.Config(profile, secret, requestedPort), true);
                             lock (childOutput) childOutput.Clear();
@@ -150,6 +150,13 @@ sealed class Engine(ILogger<Engine> logger) : BackgroundService
         using var listener=new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback,first);
         try { listener.Start(); return first; }
         catch(System.Net.Sockets.SocketException) { return backup; }
+    }
+
+    private static int SingBoxPort(Profile profile) {
+        if (profile.LocalProxyPort is not int port) return Available(10809, 10810);
+        using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, port);
+        try { listener.Start(); return port; }
+        catch (System.Net.Sockets.SocketException ex) { throw new IOException($"Локальный порт прокси {port} недоступен.", ex); }
     }
 
     internal static async Task<bool> CheckUpstream(HttpClient network, CancellationToken token) =>

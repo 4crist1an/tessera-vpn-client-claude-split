@@ -122,6 +122,7 @@ public partial class MainWindow
         Set("TesseraPrimary", accent, inputs);
         Set("TesseraPrimaryHover", hover, inputs);
         Set("TesseraNavAccent", nav);
+        Set("TesseraNavHover", Mix(dark,accent,.09), inputs);
         Set("TesseraActionText", Luminance(Mix(dark,accent,.85))>.179 ? Colors.Black : Colors.White);
         Set("TesseraHoverText", Luminance(Mix(dark,hover,.85))>.179 ? Colors.Black : Colors.White);
         Set("TesseraAccentTint", Mix(dark,accent,.19));

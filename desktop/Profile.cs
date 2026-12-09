@@ -26,6 +26,9 @@ public sealed record Profile(bool Enabled, string Server, string[] Apps, string[
         ["claude.ai", "anthropic.com"]);
     public bool MediaThroughVpn { get; init; }
     public bool CliProxy { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? LocalProxyPort { get; init; }
+    internal int XrayProxyPort => LocalProxyPort ?? UserXray.Port;
     public string Engine { get; init; } = "sing-box";
     public string? EngineConfig { get; init; }
     public string? EngineConfigId { get; init; }
@@ -52,6 +55,15 @@ public sealed record Profile(bool Enabled, string Server, string[] Apps, string[
             throw new FormatException("Допускается до 256 приложений и 512 доменов.");
         if (string.IsNullOrWhiteSpace(Server) || Server.Length > 4096) throw new FormatException("Укажите сервер.");
         _ = Routing.Upstream(Server);
+        if (LocalProxyPort is int port) {
+            if (port is < 1 or > 65535)
+                throw new FormatException("Введи порт прокси от 1 до 65535.");
+            if (port is 18080 or 18081 or 24763)
+                throw new FormatException("Этот порт зарезервирован для службы Tessera.");
+            var upstream = new Uri(Server);
+            if (Engine == "sing-box" && upstream.IsLoopback && upstream.Port == port)
+                throw new FormatException("Выбери порт, отличный от порта вышестоящего прокси.");
+        }
         if (Engine is not ("sing-box" or "xray"))
             throw new FormatException("Выберите sing-box или Xray.");
         if (Engine == "xray" && (!OperatingSystem.IsWindows() || string.IsNullOrEmpty(EngineConfig)
@@ -66,14 +78,8 @@ public sealed record Profile(bool Enabled, string Server, string[] Apps, string[
                 throw new FormatException("Выберите полный путь к .exe или пакету .app.");
         var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
         var blocked = Apps.Select(Path.GetFullPath).Distinct(comparer).ToArray();
-        var domains = Domains.Select(Domain).ToHashSet(StringComparer.Ordinal);
-        bool Covered(string domain) {
-            for (int dot=domain.IndexOf('.'); dot>=0; dot=domain.IndexOf('.',dot+1))
-                if (domains.Contains(domain[(dot+1)..])) return true;
-            return false;
-        }
         var result = this with {
-            Domains = domains.Where(domain => !Covered(domain)).ToArray(),
+            Domains = NormalizeDomains(Domains),
             Apps = blocked,
             ListedApps = ListedApps?.Select(Path.GetFullPath).Concat(blocked).Distinct(comparer).ToArray()
         };
@@ -82,6 +88,17 @@ public sealed record Profile(bool Enabled, string Server, string[] Apps, string[
         if (JsonSerializer.SerializeToUtf8Bytes(result, Json).Length > 65536)
             throw new FormatException("Слишком большой профиль.");
         return result;
+    }
+
+    internal static string[] NormalizeDomains(IEnumerable<string> rules)
+    {
+        var domains = rules.Select(Domain).ToHashSet(StringComparer.Ordinal);
+        bool CoveredByParent(string domain) {
+            for (int dot=domain.IndexOf('.'); dot>=0; dot=domain.IndexOf('.',dot+1))
+                if (domains.Contains(domain[(dot+1)..])) return true;
+            return false;
+        }
+        return domains.Where(domain => !CoveredByParent(domain)).ToArray();
     }
 
     public static string Domain(string value)
