@@ -2,7 +2,7 @@
 
 Tessera — клиент для Windows, который отправляет **выбранные сайты через ваш VPN-сервер или прокси**. Например, Claude и ChatGPT могут пользоваться одним выбранным сервером, пока YouTube, Discord и остальной интернет идут напрямую.
 
-[Скачать Tessera для Windows x64](https://github.com/4crist1an/tessera-vpn-client-claude-split/releases)
+[Скачать Tessera для Windows x64](https://github.com/4crist1an/tessera-vpn-client-claude-split/releases/latest/download/Tessera-win-x64.zip) · [Релиз и SHA-256](https://github.com/4crist1an/tessera-vpn-client-claude-split/releases/latest)
 
 ## Один раз настроить, дальше одна кнопка
 
@@ -11,6 +11,8 @@ Tessera — клиент для Windows, который отправляет **�
 3. Нажмите **«Сохранить изменения»**. Теперь кнопка **«Включить VPN»** включает сохранённые правила, а **«Выключить VPN»** отключает их. Те же команды доступны из трея.
 
 Для выбранных программ можно отдельно включить блокировку прямого выхода. Для прямого трафика YouTube, Discord и игр можно запустить Zapret от Flowseal.
+
+![Главное окно Tessera с выбранным сервером, списком узлов и кнопкой VPN](docs/screenshots/connections.png)
 
 ## Когда пригодится
 
@@ -48,6 +50,8 @@ Tessera устанавливает системный сценарий прок�
 - **Локальный порт.** В «Настройки → Подключение» можно указать свой порт прокси или оставить поле пустым для автоматического выбора. Адрес активного прокси можно скопировать из трея.
 
 PAC применяется на уровне приложений, которые понимают системный прокси. У программ, игр и голосовых клиентов со своими сетевыми настройками поддержка такого маршрута зависит от приложения.
+
+![Настройка маршрутов в Tessera с включёнными галочками Claude и ChatGPT и примером своего домена](docs/screenshots/domain-rules.png)
 
 ## Подписки и форматы серверов
 
@@ -87,14 +91,15 @@ Zapret работает в фоне. Вывод ядра отображаетс�
 Интерфейс написан на C# и Avalonia. Для сборки нужен .NET 8 SDK. Команда из корня репозитория собирает архив в `artifacts/packages`.
 
 ```powershell
-dotnet run --project packaging -- build win-x64
+dotnet run --project ./packaging/Packaging.csproj -- build win-x64
 ```
 
-Для проверки распакуйте архив в папку `Tessera-win-x64` в корне репозитория и выполните команды.
+Для проверки из корня репозитория распакуйте архив и запустите оба теста.
 
 ```powershell
-dotnet run --project packaging -- test ./Tessera-win-x64/Tessera.exe ./Tessera-win-x64/sing-box.exe
-dotnet run --project packaging -- test-xray ./Tessera-win-x64/Tessera.exe ./Tessera-win-x64/xray.exe
+Expand-Archive -LiteralPath ./artifacts/packages/Tessera-win-x64.zip -DestinationPath ./artifacts/Tessera-win-x64 -Force
+dotnet run --project ./packaging/Packaging.csproj -- test ./artifacts/Tessera-win-x64/Tessera.exe ./artifacts/Tessera-win-x64/sing-box.exe
+dotnet run --project ./packaging/Packaging.csproj -- test-xray ./artifacts/Tessera-win-x64/Tessera.exe ./artifacts/Tessera-win-x64/xray.exe
 ```
 
 Предыдущая версия проекта доступна в ветке [`old`](https://github.com/4crist1an/tessera-vpn-client-claude-split/tree/old). Лицензия проекта — [MIT](LICENSE).
